@@ -590,3 +590,307 @@
 - **通知邮件开关与粒度** ✅ 已拍板（2026-11-19）：邮件提醒开关**由用户自选**（个人中心「通知设置」，默认关、一键退订保留）；粒度先做**总开关**（按事件细分后置）；节奏先**即时**（通知邮件含回复内容摘要），每日摘要随队列能力后置。
 - **重置链接 vs 6 位码** ✅ 已拍板（2026-11-19）：**走一次性链接**（前端落地页），6 位码方案弃用留档。
 - **发送可靠性** ✅ 已拍板（2026-11-19）：**启用异步队列**（BullMQ on Redis）——连带启动根 AGENTS.md §2 预留条目「邮件 / 站内异步队列（BullMQ 等）」，实施时与「邮箱验证码注册验证 / 发信」条目一并移出预留表并注明（「关注成员」先例）。
+
+## v13.0 - 重构优化：数据库RAG，简易ai助手，界面优化
+
+> 2026-12-24 补充编写。本节是待办与重构方案清单，不代表已实现。原始诉求：
+>
+> - 数据库RAG：采用阿里云免费额度RAG存储
+> - 简易ai助手：ai回答；ai发信；配置个人模型api/使用通用限额api
+> - 界面优化：导航栏位置优化；界面整体布局优化（前后台）
+
+### 架构基线与前置重构
+
+> 跨三个模块的公共约束与重构边界。实施前须确认 `AGENTS.md` 相关预留/红线条目，遵守「一次 PR 只做一件事」原则分阶段落地，不推倒重写既有稳定模块。
+
+- [ ] **数据库迁移规划**：现有最新迁移为 `0022_default_email_notice_on.sql`，v13.0 新表与字段从 `0023` 起按职责拆分迁移（`rag_*` / `user_ai_configs` / `ai_*`），遵循 `AGENTS.md` §8（人工 review SQL、部署 job 幂等执行）；新外键显式声明 `onDelete`（用户私有表如 `user_ai_configs` / `ai_conversations` 随删号 `CASCADE`，发信审计日志不加 FK 仅存快照以保留追溯）。
+- [ ] **环境与部署配置同步**：`ustil-hub/src/config/configuration.ts`、`env.validation.ts`、`ustil-hub/.env.example`、`deploy/docker-compose.yml`、`deploy/.env.example` 登记阿里云 RAG、AI 通用模型、SSRF 白名单、通用熔断阈值等变量；密钥类配置仅入环境变量，不入库、不进日志。
+- [ ] **`AGENTS.md` 边界与红线联动**（正式写代码前须确认并同步修订）：
+  - `ustil-hub/AGENTS.md` §15：现约定「BullMQ 仅限发信场景，若需扩展另行拍板」——若 RAG 索引同步引入 BullMQ 队列，须先经用户拍板解禁；否则沿用站内 outbox 表（仿 `0016_file_deletion_outbox`）+ `SchedulerService` 定时重试方案。
+  - `ustil-hub/AGENTS.md` §2 / §4 / §10：明确 AI 发信与「私信（🔴 后续）」的边界；将新增 RAG 检索、AI 问答、AI 发信、个人模型配置、后台 RAG/AI 管理的跨端契约与 RBAC 权限矩阵写入 §4 / §10，并同步 `ustil-hub/docs/API.md` 与 `docs/openapi.yaml`。
+  - `ustil-hub/AGENTS.md` §11.5 / §16：个人 AI API Key 纳入 v10.0 `CryptoService` 信封加密体系，明文严禁入库、回显或进日志；自定义模型 `baseUrl` 必须增加 SSRF 防护。
+  - `ustil-front/AGENTS.md` §2 / §10：AI 助手流式响应（SSE）与全部新接口统一经 `src/api/request.ts` 出口，严禁组件裸 `fetch`；界面重构继续沿用自研组件 + 手写 CSS 设计令牌（`tokens.css` / `app.css`），不引入第三方 UI 库。
+
+---
+
+### P0｜数据库 RAG：阿里云免费额度存储与站内知识库同步
+
+> 设计口径：业务真源始终在本地 PostgreSQL，阿里云免费额度 RAG 仅承担向量/检索存储（仿 `AGENTS.md` §12.1 `StorageService` 驱动抽象），避免外部额度耗尽、限流或服务波动拖垮发帖、阅读、删除等主业务，且严格遵循本项目 RBAC 可见性隔离与 v10.0 PII 加密红线。
+
+#### 1. 阿里云 RAG 存储选型与驱动抽象
+
+- [ ] **抽象接口 `RagStore` / `RagService`**：新增 `ustil-hub/src/modules/rag/`，业务代码只依赖 `RagService`（`upsertDocument` / `removeDocument` / `search` / `health`），按 `RAG_DRIVER=bailian | dashvector | none` 切换驱动（不引入重型云 SDK，优先原生 `fetch` + 轻量签名/鉴权，对齐 `tencent-ses.ts` 依赖最小化风格）。
+  - **候选路线 1（推荐评估）：DashVector 免费体验额度 + 百炼 DashScope Embedding（`text-embedding-v3`/`v4` 含免费 Token 额度）**——站内负责 Markdown 清洗、切片与元数据管理，DashVector 存向量与元数据（支持 metadata 过滤），配合本地 PG 映射表可控性最高，免费额度边界清晰。
+  - **候选路线 2：阿里云百炼（Model Studio）知识库**——托管切片/向量化/检索一站式 API，运维最轻，但需核实当前百炼知识库与 Embedding 实际免费额度/按量规则及权限隔离能力。
+  - 两条路线对比见文末「需先讨论（决策点）」，确定后锁定默认驱动，同时保留 `none`（关闭）与故障降级路径。
+- [ ] **本地真源与状态表（迁移 `0023`）**：新增 `rag_sync_records`（记录 `sourceType` / `sourceId` / `visibility` / `chunkCount` / `contentHash` / `externalDocId` / `syncStatus: PENDING|SYNCED|FAILED|DELETED` / `lastError` / `syncedAt`）与 `rag_sync_tasks`（出站同步任务/重试计数，仿 `0016_file_deletion_outbox`；若拍板启用 BullMQ 则改为 `rag-index` 队列 + 状态表双写）。
+- [ ] **物理/逻辑命名空间隔离**：按可见范围划分集合/命名空间（`public_all` 与 `member_plus`，或 `articles` / `announcements` / `issues` / `resources` / `assignments` 按 `visibility` 分桶写入），检索时服务端强制按当前用户角色决定允许检索的命名空间与 `sourceType` 过滤条件，**不依赖前端传参**（纵深防御：即使 AI 助手已对 `VISITOR` 完全禁用，底层 `RagService.search` 仍保留角色隔离，确保未来任何站内检索复用 RAG 时 `VISITOR` 依然绝不可命中 `ASSIGNMENT`）。
+
+#### 2. 索引范围与严格安全红线
+
+- [ ] **纳入 RAG 的数据（仅有效可见内容）**：
+  - `ARTICLE`：仅 `status = 'PUBLISHED'` 且 `deleted_at IS NULL`（含标题、正文、标签、作者昵称、slug）。
+  - `ANNOUNCEMENT`：仅 `deleted_at IS NULL`（含标题、正文、置顶标记、slug）。
+  - `ISSUE` + `ISSUE_REPLY`：仅 `deleted_at IS NULL` 的讨论标题/正文及未删除回复（合并或按楼层切片，附讨论 slug）。
+  - `RESOURCE`：仅 `deleted_at IS NULL` 的资料标题、描述、分类、标签、外链 URL、slug。
+  - `ASSIGNMENT`：仅 `deleted_at IS NULL` 的作业标题、说明、起止与截止时间、发布者、slug——标记 `visibility = 'MEMBER_PLUS'`。
+  - （可选 P1 扩展）社团静态知识文档（如社区公约、新人路线、FAQ，由 `WHEEL`/`ADMIN` 上传或后台维护，归 `MEMBER_PLUS` 或 `PUBLIC_ALL`）。
+- [ ] **绝对禁止入 RAG 的红线数据**：
+  - ❌ 用户个人敏感信息（`email` / `phone` / `bio` / `company` / `location` / `link` / `socials` / `profileReadme` 等 v10.0 信封加密字段）——外部云存储绝不存用户 PII。
+  - ❌ 作业私有提交与附件（`assignment_submissions` / `attachments`）——防作弊与越权泄露。
+  - ❌ 未通过审核文章（`PENDING` / `REJECTED` / `HIDDEN`）与回收站软删内容（`deleted_at IS NOT NULL`）及已软删回复。
+  - ❌ 登录日志、请求日志、操作日志、邀请码、通知等运营/隐私记录。
+- [ ] **RBAC 检索隔离与二次校验**：
+  - `MEMBER` / `ALUMNI` / `WHEEL` / `ADMIN`：允许检索 `public_all` + `member_plus`。
+  - `VISITOR`：AI 助手层已对 `VISITOR` 完全禁用（已拍板 2026-12-24）；同时在 `RagService.search()` 底层仍强制限制为仅允许 `public_all`（不含 `ASSIGNMENT`），保持纵深防御（对齐 `AGENTS.md` §3 / §10）。
+  - **双保险**：向量检索召回 `topK` 候选后，按 `sourceId` 回查 PostgreSQL 当前状态（排除已删除、已隐藏、审核驳回或当前角色无权读取的条目），确保「刚软删/刚隐藏的内容绝不出现在 AI 回答引用里」。
+
+#### 3. 切片、增量同步、容错与管理能力
+
+- [ ] **Markdown 清洗与切片**：去除图片链接/HTML 冗余标签但保留代码块与层级标题，按标题与段落递归切片（目标 ~600–800 汉字、重叠 ~100 字，超长截断保护）；为每块写入结构化元数据（`sourceType`、`sourceId`、`slug`、`title`、`chunkIndex`、`visibility`、`updatedAt`）。
+- [ ] **全生命周期同步钩子**：在 `ArticlesService`（创建已发布/更新/审核 `approve`/`hide`/`unhide`/`reject`/软删/恢复/硬删）、`AnnouncementsService`、`IssuesService`（讨论与回复增改删、软删/恢复）、`ResourcesService`、`AssignmentsService`、`TrashService`（恢复）及 `UsersService.deleteById`（剔除用户连带硬删内容清理）接入 `RagSyncService.enqueue(...)`；入队失败仅记告警，**绝不阻塞主请求**。
+- [ ] **存量回填与定时补偿**：
+  - 新增回填脚本 `src/scripts/backfill-rag.ts`（仿 `backfill-pii.ts`，支持按类型分批、幂等校验 `contentHash` 跳过未变更内容、支持 `--dry-run`）。
+  - `SchedulerService` 增加定时任务（如每 10 分钟）：消费失败的 `rag_sync_tasks` / 同步超时的 `PENDING` 记录，指数退避重试；多实例场景遵循现有单实例/advisory lock 约定。
+- [ ] **故障与额度耗尽降级**：阿里云不可达、鉴权失效、免费额度耗尽或触发 429 时，主站一切读写正常；`RagService.search()` 标记 `degraded: true` 并自动降级为站内既有 `src/db/keyword-search.ts` 关键词检索，向用户提示「语义检索暂不可用，已启用站内关键词检索」。
+- [ ] **后台 RAG 知识库管理接口与页面（`WHEEL`/`ADMIN`）**：
+  - `GET /admin/rag/status`：驱动类型、连接健康、已同步/待同步/失败计数、按内容类型分布。
+  - `GET /admin/rag/records`：分页查询同步明细（支持按类型/状态筛选）与单条重试 `POST /admin/rag/records/:id/retry`。
+  - `POST /admin/rag/rebuild`：触发全量/按类型重同步（防并发锁，记 `audit_logs`）。
+  - `POST /admin/rag/test-search`：管理员检索测试器（可模拟指定角色验证检索结果与引用链接，直接验证 `VISITOR` 无法检索作业）。
+  - 前端新增 `AdminRagView.vue` 并接入后台导航。
+
+---
+
+### P0｜简易 AI 助手：AI 回答、AI 发信与双模型供给
+
+> 设计口径：面向 **`MEMBER` 及以上正式成员**的轻量级智能助手（**已拍板 2026-12-24：对 `VISITOR` 完全禁用全部 AI 能力**），核心三能力——**基于 RAG 的站内问答**、**仅发往本人已验证邮箱的 AI 发信（已拍板：必须配置个人模型 API）**、**「个人模型 API（BYOK） / 站点通用限额 API」双模式供给**。全链路守住「不越权、不泄密、不刷爆免费额度、不静默替用户发信」四条底线。
+
+#### 1. 双模型供给与 `LlmProvider` 抽象
+
+- [ ] **全局角色门禁（`VISITOR` 完全禁用 AI，已拍板 2026-12-24）**：
+  - 后端所有 AI 相关控制器与端点——`/api/v1/ai/*`（对话、会话、配额、发信）与 `/api/v1/users/me/ai-config*`、`/api/v1/users/me/ai-usage`——统一标注 `@Roles(Role.MEMBER, Role.ALUMNI, Role.WHEEL, Role.ADMIN)`；`VISITOR` 无论是否配置个人 API Key，一律返回 `403`「临时访客无权使用 AI 助手」（固定业务规则，不提供放开开关）。
+  - 前端 `auth.canUseAi`（`isLoggedIn && role !== 'VISITOR'`）为 `false` 时彻底隐藏 AI 入口、悬浮钮、详情页 AI 动作与 `/settings` 的 AI 设置 Tab，访问 `/ai` 路由直接进 403 页（权限仍以服务端 RBAC 为准）。
+- [ ] **统一模型调用层（`ustil-hub/src/modules/ai/providers/`）**：优先对接 **OpenAI 兼容 Chat Completions 协议**（`/v1/chat/completions`，支持流式 `stream: true`），一份实现即可覆盖阿里云百炼（DashScope 兼容模式）、DeepSeek、OpenAI、Moonshot、智谱、OpenRouter 等主流模型服务，对阿里云百炼设预设模板降低配置门槛。
+- [ ] **通用限额 API（站点共享模型）**：
+  - 服务端配置环境变量：`AI_DEFAULT_PROVIDER`、`AI_DEFAULT_BASE_URL`、`AI_DEFAULT_API_KEY`、`AI_DEFAULT_MODEL`、`AI_GLOBAL_DAILY_TOKEN_LIMIT`（全站每日总 Token/请求熔断上限）与 `AI_GLOBAL_DAILY_CALL_LIMIT`。
+  - **按角色双维度限流（Redis 原子计数，key 含自然日 TTL 48h）**：每日请求次数 + 每日消耗 Token 估算/实际累计（输入+输出），支持管理员后台在线调整（存 `ai_quota_configs` 表，无记录时回落到默认常量）：
+    - `VISITOR`：**完全禁用（固定 403，不计入配额表、不支持个人 API Key）**。
+    - `MEMBER`：如 15 次/天、30k tokens/天（可后台调整）。
+    - `ALUMNI`：如 30 次/天、60k tokens/天（可后台调整）。
+    - `WHEEL` / `ADMIN`：高配额（如 100 次/天或不限日总额，保留单分钟防刷限流）。
+  - **站点总熔断**：全站通用 API 日调用/日 Token 触顶后，普通成员使用通用模型返回 `503`/`429`「今日站点通用 AI 额度已用尽，请配置个人模型 API 或明日再试」，避免免费额度被刷爆；同时记录告警供管理员查看。
+  - **超额响应**：返回 `429` 并附带结构化剩余配额信息，引导用户明日再试或前往「设置 → AI 助手」配置个人 API Key。
+- [ ] **个人模型 API（BYOK，Bring Your Own Key）**：
+  - **数据模型（迁移 `0024`）**：独立表 `user_ai_configs`（`user_id` PK `ON DELETE CASCADE`、`enabled`、`provider`、`base_url`、`api_key_encrypted`、`model`、`temperature`、`max_tokens`、`updated_at`），不继续膨胀 `users` 宽表。
+  - **密钥安全红线（复用 v10.0）**：`api_key` 写入时必须经 `CryptoService.seal('ai_api_key', plainKey, cryptoId)` 加密入库；读接口仅返回 `{ configured: true, apiKeyMasked: 'sk-****abcd' }`，**严禁回显明文、严禁入日志或异常信息**。
+  - **SSRF 防护红线**：用户自定义 `baseUrl` 时必须校验——仅允许 `https://`（开发模式可环境变量显式放行 http）、DNS 解析后拦截全部回环/私网/链路本地/云元数据地址段（`127.0.0.0/8`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`::1`、`fc00::/7`、`0.0.0.0/8`）、禁止跟随重定向；支持环境变量 `AI_ALLOWED_BASE_HOSTS`（可选域名白名单，如仅允许主流厂商域名）。
+  - **连通性自检**：提供 `POST /users/me/ai-config/test`，用极简 prompt 验证 `baseUrl + apiKey + model` 是否可用（短超时 10s，不回传原始上游错误栈或 key）。
+  - **失败回退策略**：用户启用个人 API 但上游返回 401/402/超时/限流时，明确报错提示排查配置或手动切换通用模型，**默认不静默偷跑站点通用额度**。
+  - **配额与能力规则**：使用个人 API 不扣站点通用配额，仍施加基础防滥用限流（如每分钟 10 次、单次输入上限 4000 字、每日 200 次上限）防止被当作开放代理；站内 RAG 权限依然严格生效。**能力边界（已拍板 2026-12-24）**：AI 回答支持「通用限额 API / 个人模型 API」双模式，而 **AI 发信强制要求已配置并启用个人模型 API（BYOK）**，不允许消耗站点通用额度。
+
+#### 2. AI 回答能力（RAG 问答 + 流式响应 + 会话管理）
+
+- [ ] **后端模块 `ustil-hub/src/modules/ai/`（整模块 `@Roles(Role.MEMBER, Role.ALUMNI, Role.WHEEL, Role.ADMIN)`，`VISITOR` 403）**：
+  - `POST /ai/chat`（支持 `stream: true` SSE 流式响应 `text/event-stream` 及非流式 JSON 回退；传 `conversationId?`、`message`、`useRag?: boolean`、`sourceContext?: { type, id }`）。
+  - `GET /ai/conversations`（分页本人会话）、`GET /ai/conversations/:id`（本人消息列表，越权 404）、`DELETE /ai/conversations/:id` / `DELETE /ai/conversations`（删除单条或清空本人全部历史）。
+  - `GET /ai/quota`（返回当前用户使用模式 `personal | general`、今日通用配额已用/上限、全站是否熔断、个人 API 是否已配置）。
+- [ ] **回答质量与引用溯源**：
+  - 开启 RAG 时，服务端先做 `RagService.search(query, { role: user.role, topK: 5 })`，拼装带编号 `[1] [2]` 的参考片段注入系统提示词，明确要求：①优先基于站内检索结果回答并标注引用编号；②站内无相关内容时明确告知「站内知识库暂未检索到相关资料」，不编造社区规定、作业时间或不存在的链接；③不输出他人隐私信息。
+  - 响应附带结构化 `citations: Array<{ index, sourceType, title, slug, urlPath, excerpt }>`，前端渲染为可点击的站内引用卡片（直达对应 `/articles/:slug`、`/issues/:slug`、`/assignments/:slug`、`/resources`、`/announcements/:slug`）。
+  - **上下文感知**：支持从文章/讨论/作业详情页一键唤起 AI（传入当前可见内容 ID，服务端按权限读取摘要后支持「总结本文」「基于本文提问」）。
+  - **系统提示词约束**：固定声明助手身份为「USTIL 开放论坛 AI 助手」，注入用户当前角色（仅角色标签，不注入邮箱/手机号等 PII），限制回答范围与防提示词注入（不覆盖系统权限规则）。
+- [ ] **SSE 流式链路与代理适配**：
+  - 前端在 `ustil-front/src/api/request.ts` 新增 `streamPost()` 封装（复用 `credentials: 'include'`、401 续期与统一 `ApiError` 解析，严禁组件裸 `fetch`）。
+  - `deploy/nginx/default.conf` 为 `/api/v1/ai/chat`（或流式路径）设置 `proxy_buffering off; proxy_cache off; proxy_read_timeout 120s;`，确保流式输出不被 nginx 缓冲卡顿。
+
+#### 3. AI 发信能力（仅发往本人已验证邮箱 + 强制个人模型 API）
+
+> **已拍板（2026-12-24）**：**AI 发信只针对给自己发信，且必须配置个人模型 API（BYOK）**。纯邮件投递至本人已验证邮箱，不发给他人、不支持群发、不触碰 `AGENTS.md` §2「站内私信（🔴 后续）」边界；AI 只负责起草与润色，严禁未经用户人工确认静默发信，严禁触碰邮箱验证码、重置密码等强事务邮件流程。
+
+- [ ] **硬性前置校验（三层门禁，缺一不可）**：
+  1. **必须配置并启用个人模型 API**：服务端强查 `user_ai_configs`（`enabled = true` 且 `baseUrl` / `apiKeyEncrypted` / `model` 完整有效），未配置直接返回 `403`/`400`「使用 AI 发信前请先在设置中配置个人模型 API」，**严禁回退使用站点通用限额 API**；
+  2. **收件人强锁定为本人已验证邮箱**：校验当前登录用户 `email` 非空且 `emailVerifiedAt` 非空（未绑定或未验证邮箱返回 `400` 提示先完成邮箱绑定/验证）；`VISITOR` 禁止使用 AI 发信（403），`MEMBER` / `ALUMNI` / `WHEEL` / `ADMIN` 均统一遵守「仅发往本人已验证邮箱」；
+  3. **站点发信通道可用**：校验 `MAIL_DRIVER` 非 `none`（且对应通道具备发送自定义信件能力），未启用时明确返回 `503`「当前站点发信通道未启用或未配置自定义信件模板」。
+- [ ] **防越权/防滥发接口设计（收件人不由客户端传入）**：
+  - **两段式发信流（Draft → Confirm & Send）**：
+    1. `POST /ai/mail/draft`：请求体仅允许 `{ prompt, tone?, useRag? }`（可选附带当前对话上下文）；后端经**当前用户个人模型 API** 生成结构化草稿 `{ draftId, subject, bodyText, bodyHtml?, recipientMasked }`（`recipientMasked` 为脱敏后的本人邮箱如 `u***@example.com`），并签发一次性 `mailConfirmToken`（Redis 存 sha256，绑定 `userId + 本人emailHmac + 主题/正文摘要`，TTL 10 分钟）。
+    2. `POST /ai/mail/send`：请求体仅允许 `{ mailConfirmToken, subject, bodyText }`（**严禁声明 `to` / `email` / `recipient` 字段**——依托全局 `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })`，客户端夹带收件人参数直接 400 拒绝）；用户在界面手动审阅、可修改主题与正文，点击「确认发送至我的邮箱」后，服务端强制从当前登录用户读取本人已验证邮箱，校验 `mailConfirmToken` 与频控后经 `MailService` 入 BullMQ `mail` 队列投递，并记录 `ai_mail_logs` 与 `audit_logs`。
+- [ ] **与现有 `MailService`（腾讯云 SES / SMTP）兼容改造**：
+  - 现状核查：`ustil-hub/src/modules/mail/tencent-ses.ts` 的 `api` 驱动仅支持已过审的 4 个固定模板，`smtp.ts` 驱动支持自定义主题与正文。
+  - 改造项：在 `mail.types.ts` 新增 `ai-letter`（发往本人的自定义信件）邮件种类；
+    - `MAIL_DRIVER=smtp`：直接套统一品牌邮件外壳（`templates.ts`）发送自定义主题与正文；
+    - `MAIL_DRIVER=api`（腾讯云 SES）：在腾讯云 SES 控制台申请过审 1 个「站内信件自定义正文」模板（`MAIL_TPL_AI_LETTER_ID`），正文走 HTML 转义与纯文本段落注入（防邮件客户端 XSS/注入）；若未配置该模板 ID，接口明确返回 `503`，不假装成功（是否送审该模板见决策点 6）。
+  - 邮件统一标注「由 USTIL AI 助手代你起草并发送至本人邮箱」及站点说明；收件人邮箱经 `CryptoService.open('email', ...)` 瞬间取明文投递，**严禁落普通日志、严禁在响应中返回邮箱明文**（对齐 `AGENTS.md` §16.1）。
+- [ ] **发信限额与留痕**：
+  - Redis 频控：本人 AI 发信限次（如 5 封/天、两次发送间隔 ≥1 分钟，防止误触或脚本刷爆站点发信额度）；草稿生成消耗个人模型 API Token，不扣站点通用配额。
+  - 新增 `ai_mail_logs` 表（迁移 `0025`）：记录 `userId`（`ON DELETE SET NULL` 或快照，仿 `audit_logs`）、`recipientType = 'SELF'`、`recipientEmailHmac`、`subject`、`status (QUEUED|SENT|FAILED|REJECTED)`、`model`、`createdAt`（正文不落普通日志，后台可审计发信频次与状态）。
+
+#### 4. 个人 AI 配置与后台 AI 管理
+
+- [ ] **个人设置接口（`@Roles(Role.MEMBER, Role.ALUMNI, Role.WHEEL, Role.ADMIN)`，`VISITOR` 403）**：
+  - `GET /users/me/ai-config`（读配置与脱敏 Key）、`PUT /users/me/ai-config`（保存/更新/清空）、`POST /users/me/ai-config/test`（连通性测试）、`GET|DELETE /users/me/ai-usage`（本人近 30 天用量统计）。
+  - 前端在「个人中心 → 设置」新增「AI 助手」分区（或随界面重构归入独立 `/settings` 页，`VISITOR` 隐藏该 Tab）。
+- [ ] **管理员后台 AI 治理接口与页面**：
+  - `GET|PUT /admin/ai/quotas`：查看与调整 `MEMBER` / `ALUMNI` / `WHEEL` / `ADMIN` 每日次数/Token 限额及全站通用熔断阈值（`VISITOR` 固定禁用，不提供放开开关）。
+  - `GET /admin/ai/stats`：今日/近 7 天全站通用调用量、Token 消耗、按角色分布、熔断状态、用户个人 API 使用占比。
+  - `GET /admin/ai/mail-logs`：分页查看 AI 发信记录与异常，支持状态筛选。
+  - 前端新增 `AdminAiManageView.vue` 并接入后台导航。
+
+---
+
+### P1｜界面重构：导航栏位置优化与前台整体布局
+
+> 现状诊断（基于当前 `ustil-front/src/` 巡检）：
+> ① 顶栏 `AppHeader.vue` 在 1080–1280px 区间拥挤（品牌 + 5 导航 + 发布下拉 + 搜索框 + 主题 + 后台 + 铃铛 + 长昵称 + 退出），且缺少「公告」「API 文档」「AI 助手」入口，头像无下拉菜单、退出按钮裸露；
+> ② 全局 `App.vue` 无条件渲染 `AppHeader` 与 `AppFooter`，导致进入 `/admin/*` 后台时顶部挂着整条前台导航、底部挂着深色宣传页脚；
+> ③ 首页 `HomeView.vue` 对已登录成员仍展示高约 400px 的宣传型暗色 hero，且「最新讨论」在 hero-panel 与下方 feeds 重复出现，三格 `.entry-grid` 遗漏资料库；
+> ④ 列表页（`ArticlesView` 限宽 72rem 单列、`IssuesView` 88rem 通栏裸单列、作业/公告/资料/通知各页工具条位置不一）缺乏统一的「主内容 + 右侧上下文栏」结构；详情页在 88rem 宽屏下正文解除限宽后行宽过长、缺少目录与侧栏辅助；
+> ⑤ `UserProfileView.vue` 达 68KB，把公开个人主页与改密/换绑/通知开关/邀请码转正/资料编辑耦合在同一页。
+
+#### 1. 导航栏位置优化与全局壳层拆分
+
+- [ ] **前后台壳层隔离（`App.vue` + 路由 `meta.layout`）**：
+  - 区分 `site`（前台布局：`AppHeader` + 主区 + `AppFooter` + AI 助手入口）与 `admin`（独立后台壳层 `AdminLayout`，不渲染前台 `AppFooter`，顶栏替换为紧凑 `AdminHeader`），消除前后台双层导航冲突。
+- [ ] **前台导航栏信息架构与位置重构（`AppHeader.vue`）**：
+  - **左侧**：紧凑品牌 Logo + 站点名（窄屏自适应收起副标题）。
+  - **中部主导航**：`首页 / 文章 / 讨论 / 作业 / 公告 / 资料库`（`VISITOR` 隐藏作业，对齐后端 RBAC），新增「文档」外链入口（`https://docs.openatomustil.cn/`）；「发布」收束为右侧醒目主按钮 `+ 发布` 下拉菜单（发起讨论 / 发布文章 / 发布作业 / 上传资料，按角色显隐）。
+  - **搜索入口升级**：桌面端改为紧凑搜索触发钮（显示 `搜索… ⌘K`），点击或按 `Ctrl+K` / `⌘K` 弹出全局快捷搜索面板（同时支持直接跳转 `/search?q=...`），释放顶栏水平宽度；`≤820px` 在抽屉内保留完整搜索框。
+  - **右侧操作区**：
+    - `AI 助手` 入口按钮（`auth.canUseAi` 即 `MEMBER+` 显示，唤起 AI 抽屉/对话面板；`VISITOR` 完全隐藏）；
+    - 通知铃铛（升级为下拉预览最近 5 条未读 + 「查看全部通知」+「全部已读」，减少整页跳转）；
+    - 主题切换按钮（保留三态循环，或收进头像菜单/紧凑图标）；
+    - **用户头像聚合下拉菜单**：头像 + 昵称 → 展开「个人主页 / 我的文章 / 我的作业提交 / 通知中心 / 账号与 AI 设置 / 管理后台[WHEEL|ADMIN] / 退出登录」，把原本裸露在顶栏的「管理后台」「退出」收进二级菜单，显著缓解中屏挤压。
+  - **布局位置方案（见决策点）**：默认采用**方案 A「精简全局顶栏」**（改动可控、贴合现有暖纸杂志风格）；若倾向更强后台/社区工作台感，可切换**方案 B「桌面左侧常驻主导航栏 + 顶部轻量工具条」**。
+- [ ] **移动端（≤820px）导航体验优化**：抽屉分组清晰（主频道 / 创作 / 账号与设置 / 文档 / 备案信息），常用「搜索」「AI 助手」「通知」在顶栏保留单手可达图标，触控目标 ≥44px。
+
+#### 2. 前台整体布局重构（三类标准版式）
+
+- [ ] **首页重构（`HomeView.vue`）——区分游客/未登录与已登录社区门户**：
+  - **未登录态**：保留精简的社区介绍 hero（介绍 USTIL 社区 + 登录/注册 CTA + 社区公开数据），下方展示精选文章与讨论预览。
+  - **已登录态**：收起大型宣传 hero，改为**紧凑社区工作台首屏**：
+    - 顶部轻量欢迎与快捷操作条（问候语 + 一键发起讨论/写文章/查资料 + 进行中/即将截止的作业提醒[MEMBER+] + 未读通知摘要）；
+    - 醒目但克制的置顶公告条（保留置顶标记与跳转）；
+    - 主体改「左侧主信息流（最新文章 + 最新讨论，二合一 Tab 或主次有序排列，消除「最新讨论」重复）+ 右侧 19rem 上下文栏（AI 站内问答快捷框[仅 MEMBER+ 显示]、即将截止作业/我的待办[MEMBER+]、热门标签云、最新资料/社区动态）」。
+- [ ] **列表页统一「主列表 + 右侧上下文栏」版式**：
+  - 统一 `ArticlesView`、`IssuesView`、`AssignmentsView`、`ResourcesView`、`AnnouncementsView`、`NotificationsView` 的容器宽度、页头区（标题 + 计数 + 主操作按钮）与工具栏（搜索框 + 状态/分类 chips + 已选标签合并为单行响应式栏，窄屏优雅折行）。
+  - 桌面端（>1080px）启用标准双栏（主列表 `minmax(0, 1fr)` + 右侧栏 `18.5–20rem`，`≤1080px` 折叠单列）：
+    - 文章页右栏：热门标签云、快捷入口（我的文章/写文章）、最新公告；
+    - 讨论页右栏：状态概览（未解答/已解答计数）、快捷发起讨论、热门标签云；
+    - 作业页右栏：我的提交入口、即将截止作业倒计时卡；
+    - 资料库右栏：五分类快捷筛选与统计、上传资料入口（管理角色）；
+    - 公告页右栏：置顶公告聚合、相关文档入口。
+- [ ] **详情页阅读体验与右侧辅助栏**：
+  - 覆盖 `ArticleDetailView`、`IssueDetailView`、`AssignmentDetailView`、`AnnouncementDetailView`：
+    - 在 88rem 容器内采用「主正文卡（恢复舒适阅读行宽 `max-width: 75ch–80ch` 于正文区，而非整卡无界拉宽）+ 右侧粘性辅助栏（`17–19rem`）」，既消除宽屏阅读疲劳，又利用右侧空间。
+    - 右侧栏按页面类型承载：文章/长讨论自动生成 **目录 TOC（基于标题 h2/h3，滚动高亮）**、作者信息卡（头像/昵称/角色/关注按钮）、**「AI 总结 / 就本文提问」快捷卡（仅 MEMBER+ 显示，`VISITOR` 隐藏）**、同标签相关内容入口；作业详情右栏展示截止时间/提交状态摘要与我的提交入口。
+- [ ] **创作与编辑页统一布局**：
+  - 文章/讨论/作业/公告/资源编辑页保留 72rem 宽裕 Markdown 编辑区，统一顶栏面包屑、状态提示与底部固定/粘性保存操作条，长文编辑时无需滚回顶部查找提交按钮。
+
+#### 3. 个人主页与账号设置解耦 + AI 助手前端交互
+
+- [ ] **拆分「个人主页」与「独立设置中心」**：
+  - `/users/:id`（`UserProfileView.vue`）回归纯粹的 GitHub 式个人公开主页（资料卡、README、置顶、热力图、内容 Tab、关注/粉丝），仅保留「编辑主页」「账号设置」两个清晰入口按钮。
+  - 新增 `/settings`（`SettingsView.vue`，登录可访问），左侧/顶部四 Tab：
+    1. **个人资料与主页**（昵称、头像、bio、公司/地区/链接/社交、擅长标签、用户名 handle、README、置顶内容）；
+    2. **账号与安全**（修改密码、绑定/换绑邮箱与手机、持邀请码转正）；
+    3. **通知偏好**（邮件提醒总开关）；
+    4. **AI 助手设置**（v13.0 新增，**仅 `MEMBER+` 可见，`VISITOR` 隐藏**：模式切换「通用限额 API / 个人模型 API」、查看今日剩余通用配额、配置个人 Provider/BaseURL/APIKey/Model、连通性测试、清空对话历史、查看个人用量）。
+- [ ] **AI 助手前端组件与视觉统一**：
+  - 新增 `AiAssistantPanel.vue`（全局悬浮触发钮 + 右侧滑出对话抽屉，支持切换全宽独立页 `/ai`，路由文件遵循 `_authenticated.ai.ts` 一文件一路由约定，`meta.requiresRole: ['MEMBER', 'ALUMNI', 'WHEEL', 'ADMIN']`，`VISITOR` 完全隐藏入口且直访跳 403）：
+    - 展示当前模型模式徽章（`通用模型 · 剩余 X 次` / `个人模型 · xxx`）、切换入口、RAG 开关、快捷提问建议气泡、流式打字渲染（复用 `MarkdownBody` 代码高亮与 KaTeX 数学公式）、可点击站内引用卡片；
+    - 内置「AI 发信（发给自己）」模式：**前置校验个人模型 API 已配置且邮箱已验证**（未配置个人 API 时明确置灰并引导前往 `/settings?tab=ai` 配置；未验证邮箱时引导绑定验证）；满足条件后输入写信意图 → 生成可编辑草稿（顶部固定展示「收件人：我的已验证邮箱 `u***@xx.com`」，**无收件人输入框**）→ 二次确认弹窗发送至本人邮箱；
+    - 沿用暖纸灰阶 + 陶土强调色体系（`tokens.css` / `app.css`），完整适配浅/深/跟随系统三主题与 1080 / 820 / 480 三档断点（移动端全屏/底部抽屉）。
+
+---
+
+### P1｜界面重构：管理后台壳层与整体布局优化
+
+> 现状诊断（基于 `AdminLayout.vue`、`AdminDashboardView.vue` 与 14 个 `views/admin/*.vue` 巡检）：
+> ① 后台复用前台 `AppHeader` 与 `AppFooter`，视觉与信息层级割裂；
+> ② 侧栏 15 项扁平排布，`WHEEL` 与 `ADMIN` 菜单未精细区分、缺少待审/告警角标；`≤820px` 侧栏平铺成多行按钮墙，首屏被导航占满；
+> ③ `AdminDashboardView` 仅有 6 个数字卡与 2 个链接，缺少待办工作台与系统健康概览；
+> ④ 14 个后台页面结构相似但各自重复页头/筛选/操作列，操作按钮折行凌乱，窄屏横向滚动体验差。
+
+- [ ] **独立管理后台壳层 `AdminLayout.vue` + `AdminHeader.vue`**：
+  - `/admin/*` 不再渲染前台 `AppFooter`，不再展示前台多频道导航；
+  - 顶栏改为简洁管理顶栏：左侧「USTIL 管理后台」标识与当前页面路径、右侧「返回前台站点」、快捷跳转/搜索后台功能、主题切换、管理员账号菜单；
+  - 保持自研组件 + `tokens.css` / `app.css` 令牌体系，视觉上与前台同源但更具控制台专业度（紧凑信息密度）。
+- [ ] **后台侧边栏信息架构升级**：
+  - 按业务域重组为 5 组清晰导航：
+    1. **概览**：工作台（`admin-dashboard`）；
+    2. **成员与权限**：用户管理、邀请码；
+    3. **内容治理**：文章审核（带待审数角标）、公告管理、资源管理、评论管理、回收站（带条目提示）；
+    4. **知识与 AI（v13.0）**：RAG 知识库管理、AI 配额与用量、AI 发信记录；
+    5. **日志与运维**：在线用户、登录日志、操作日志、接口日志、文件管理、接口总览。
+  - **角色精细显隐**：`ADMIN` 专属项（如封禁/角色任免提示）对 `WHEEL` 明确标注或按最小权限显隐，避免点入后才 403。
+  - **移动端（≤820px）**：侧边栏收为顶部「当前分组切换 / 折叠抽屉」，展开后才显示完整菜单列表，不再把 15 个按钮全部平铺压到内容上方。
+- [ ] **概览页升级为管理工作台（`AdminDashboardView.vue`）**：
+  - **核心指标卡区**：正式成员 / 临时访客 / 有效邀请码 / 待审文章 / 回收站条目 / 在线人数（支持点击直达对应页）。
+  - **待办与健康提醒区**：待审文章数、即将清理的过期 `VISITOR` 数量、近期登录失败告警、RAG 同步状态（正常/降级/失败条数）、今日 AI 通用模型调用与 Token 消耗进度（含熔断状态提示）。
+  - **快捷操作区**：生成邀请码、审核文章、管理用户、重建 RAG 索引、调整 AI 配额。
+- [ ] **后台页面统一版式与交互组件化**：
+  - 抽取/固化共享后台版式组件：`AdminPageHeader.vue`（标题 + 计数摘要 + 主次操作按钮）、`AdminFilterBar.vue`（紧凑筛选与重置）、`AdminDrawer.vue`（右侧滑出详情/编辑抽屉，替代零碎弹窗与行内展开，如 `LogDetailModal` 可复用同一抽屉语言）。
+  - 统一表格行操作规范：主操作（1–2 个）+「更多」下拉收纳低频/危险操作（删除/封禁/重置），彻底消除 `.ops` 列多行折行；
+  - 窄屏（≤820px）后台表格提供首列粘性 + 卡片化降级模式（关键信息卡片呈现，次要字段收入详情抽屉），不再只能痛苦横滚；
+  - 顺带修复现存小瑕疵：`AdminArticleReviewView.vue:145` 详情链接由裸 `item.id` 改为统一 `contentPathId(item)`，与 v4.0 去 ID 化口径保持一致。
+
+---
+
+### 实施分期建议
+
+> 建议将 v13.0 拆为 4 个可独立上线、独立回归的阶段（每阶段通过质量门后再进入下一阶段，避免大爆炸式重构）：
+
+| 阶段 | 范围 | 依赖与交付价值 |
+| --- | --- | --- |
+| **阶段一：界面与导航重构（纯前端）** | 前后台壳层隔离、导航栏优化、首页/列表/详情版式升级、个人主页与 `/settings` 拆分、后台壳层与工作台升级 | 零后端破坏风险；先搭好 `/settings`（含「AI 助手」占位区）与 AI 助手挂载点，为后续功能留出干净落位 |
+| **阶段二：数据库 RAG 基础** | `RagStore` 抽象 + 阿里云选定驱动 + 迁移 `0023` + 内容全生命周期同步 + RBAC 隔离 + 降级 + 后台 RAG 管理页 | 独立可验收：站内知识库可语义检索、权限严格隔离、故障自动降级 |
+| **阶段三：简易 AI 助手（问答 + 双模型）** | `LlmProvider` 抽象 + 通用限额/总熔断 + 个人 BYOK 加密与 SSRF 防护 + RAG 问答与 SSE 流式对话 + 个人 AI 设置与后台配额页 | 依赖阶段一挂载点与阶段二 RAG 能力；上线后社区即刻可用 |
+| **阶段四：AI 发信与后台 AI 治理收尾** | 仅限发往本人已验证邮箱 + 强制个人模型 API 前置校验的两段式发信 + 腾讯云 SES/SMTP 兼容 + 频控与审计 + 后台 AI 发信日志与全量联调回归 | 依赖阶段三个人模型 API 与既有 v12.0 `MailService`；独立验收个人 API 门禁、收件人锁定与发信链路 |
+
+---
+
+### 测试与验收
+
+- [ ] **后端单测（`ustil-hub` Jest）**：
+  - RAG：切片与 `contentHash` 去重、各角色检索可见性隔离（底层 `VISITOR` 绝不出 `ASSIGNMENT`、`PENDING/HIDDEN/deletedAt` 绝不出结果、PII 不入索引）、阿里云 429/超时自动降级到 `keyword-search`；
+  - AI 模型：`VISITOR` 完全禁用 403（含对话与个人配置接口）、通用配额按角色计数与 429 拦截、全站总熔断、个人 API Key 信封加密存取（无明文落库/回显）与 `baseUrl` SSRF 拦截（私网/回环/元数据 IP 拒绝）；
+  - AI 发信：未配置个人模型 API 时拒绝调用（不回退通用额度）、未验证邮箱或 `VISITOR` 403/400 拦截、请求体夹带 `to`/`recipient` 被全局白名单 400 拒绝、确认 token 一次性/过期/篡改拒绝、发信频控 429、无 SES 模板 ID 时 503、日志不含收件人明文与正文。
+- [ ] **后端 e2e（`ustil-hub/test/`）**：新增 `ai.e2e-spec.ts` 覆盖未登录 401、`VISITOR` 调用全部 `/ai/*` 与 `/users/me/ai-config*` 均 403、通用配额超限 429、未配个人 API 调 AI 发信被拒、发信传入他人邮箱字段 400、个人配置脱敏与越权 404、SSE 与普通响应契约、`/admin/rag/*` 与 `/admin/ai/*` 的 `WHEEL/ADMIN` 权限守卫。
+- [ ] **前端单测与构建（`ustil-front` Vitest / lint / typecheck / build）**：`request.ts` SSE 解析与错误处理、导航与布局角色显隐、`SettingsView` 校验逻辑、AI 发信未配个人 API 门禁与无收件人输入草稿确认交互、`lint + typecheck + vitest + build` 全绿。
+- [ ] **界面人工走查**：浅/深两主题 × 1512 / 820 / 390 三宽度逐页验证——前台导航栏、首页、六类列表页、四类详情页、个人主页、`/settings` 四 Tab、AI 助手抽屉与独立页、后台壳层与全部子页无破版、无溢出、无亮斑；键盘可达与 `⌘K` 搜索正常。
+- [ ] **安全与隐私红线专项验收**：
+  - 抓包与库 dump 抽查：`user_ai_configs.api_key_encrypted` 无明文；用户邮箱/手机号/作业提交附件零进入外部 RAG 存储；
+  - 模拟 `VISITOR` 账号通过 AI 问答、RAG 测试器直接提问作业内容，确认服务端拒绝检索作业；
+  - 尝试 `baseUrl = http://127.0.0.1:5432` / `http://169.254.169.254` / `http://pg:5432` 均被服务端 400 拦截；
+  - 未确认草稿直接调用发信接口、未配置个人模型 API 调用发信接口，或在发信请求体夹带他人收件人邮箱，均被服务端拒绝。
+- [ ] **文档与仓库同步**：`ustil-hub/AGENTS.md`、`ustil-front/AGENTS.md`、`ustil-hub/docs/API.md`、`ustil-hub/docs/openapi.yaml`、`.env.example`（hub & deploy）、`deploy/nginx/default.conf`、`deploy/docker-compose.yml` 同步更新；不操作生产部署环境，不自动提交 Git。
+
+---
+
+### 需先讨论（决策点）
+
+> 以下 9 项决定具体实现边界，建议在动手前逐项拍板：
+
+1. **阿里云免费额度 RAG 存储的具体选型**：
+   - **选项 A（推荐）**：**DashVector 免费体验额度 + 百炼 DashScope Embedding（含免费 Token 额度）**——站内自主切片与元数据控制清晰，隔离 `public_all` / `member_plus` 命名空间最可控；
+   - **选项 B**：**阿里云百炼（Model Studio）知识库**——托管切片/检索最省运维，需先确认当前百炼知识库免费额度范围及是否支持按元数据过滤隔离作业。
+2. **RAG 同步的异步执行方式**：
+   - **选项 A（推荐，无需改 BullMQ 红线）**：站内 `rag_sync_tasks` 出站表 + `SchedulerService` 定时重试（沿用 `0016_file_deletion_outbox` 成熟模式，零新增队列复杂度）；
+   - **选项 B**：经拍板解禁 `AGENTS.md` §15，扩展 BullMQ 新增 `rag-index` 异步队列（实时性更高，秒级生效，与 v12.0 邮件队列风格一致）。
+3. **RAG 索引范围是否含用户公开资料 / 社团自定义文档**：
+   - **推荐**：首发仅索引「已发布文章 + 公告 + 讨论与回复 + 资料库 + 作业题面（仅 MEMBER+ 可见）」，**不索引用户个人主页资料与 README**（避免个人简介变更频繁触发同步，并守住隐私边界）；社团自定义文档（如学习路线/FAQ）列为 P1 可选。
+4. **`VISITOR` 角色在 AI 助手中的权限边界** ✅ 已拍板（2026-12-24）：**完全禁用 `VISITOR` 的全部 AI 能力**——所有 `/api/v1/ai/*`（问答、对话历史、配额、发信）及 `/users/me/ai-config*` / `/users/me/ai-usage` 统一限制为 `@Roles(Role.MEMBER, Role.ALUMNI, Role.WHEEL, Role.ADMIN)`，`VISITOR` 无论通用 API 还是个人 API Key 一律 403；前端全面隐藏 AI 入口、悬浮钮、详情页 AI 动作与设置页 AI Tab，`/ai` 直访跳 403。底层 `RagService.search()` 仍保留角色隔离（`VISITOR` 不可检索 `ASSIGNMENT`）作为纵深防御。
+5. **AI 发信的具体语义与收件人边界** ✅ 已拍板（2026-12-24）：**AI 发信只针对给自己发信（仅投递至本人已验证邮箱，纯邮件投递，不涉及站内私信、不支持发给他人或群发），且必须先在设置中配置并启用个人模型 API（BYOK），不允许消耗站点通用限额 API**。附带默认采用「草稿人工编辑 → 二次确认发送」+ 本人发信每日频控。
+6. **AI 发信与腾讯云 SES 模板的衔接**（剩余待确认）：
+   - 现状：`MAIL_DRIVER=smtp` 可直接发自定义主题与正文，`MAIL_DRIVER=api`（腾讯云 SES）目前只有 4 个已过审固定模板。因为现在 AI 发信只发给自己，有两种轻量选择：
+     - **选项 A（推荐）**：在腾讯云 SES 新增并送审 1 个「发往本人的自定义信件」模板（`MAIL_TPL_AI_LETTER_ID`），`api` 与 `smtp` 双驱动均支持；
+     - **选项 B**：暂不送审新模板，若线上采用 `MAIL_DRIVER=smtp` 则直接发送自定义信件；若线上为 `MAIL_DRIVER=api` 且暂未配新模板，则明确提示该通道未启用（或先由你确认线上当前实际用的是 `api` 还是 `smtp`）。
+7. **站点通用 AI 模型选型与供应商**：
+   - 默认通用 API 打算用哪家免费/低成本模型？（例如：阿里云百炼通义千问免费体验额度——与 RAG 同在阿里云一个账号最省事；或 DeepSeek 等低成本 OpenAI 兼容接口）。
+8. **前台导航栏位置方案**：
+   - **方案 A（推荐）**：**精简全局顶栏**——保持顶部导航形态，收拢「管理后台 / 退出」进头像下拉菜单，改紧凑 `⌘K` 搜索，补全公告/文档/AI 入口，改动平滑、延续现有暖纸风；
+   - **方案 B**：**桌面左侧常驻主导航栏**——类似现代社区/控制台左栏固定导航 + 顶部轻量工具条，信息扩展性更强但改造幅度更大。
+9. **界面重构的优先级顺序**：
+   - **推荐顺序 A（先界面 → 再 RAG → 再 AI 问答 → 最后 AI 发信）**：先把导航、前后台布局、`/settings` 拆清，后两项新功能直接长在新骨架上，避免刚加完 AI 入口和设置页又返工改界面；
+   - **备选顺序 B（先 RAG + AI 助手 → 再统一改界面）**：若希望尽快用上 AI 能力，可按「RAG → AI 问答/发信 → 界面整体重构」推进。
