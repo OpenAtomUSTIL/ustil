@@ -19,6 +19,7 @@ import { Roles, Role } from '../../common/decorators/roles.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { fileUploadInterceptor } from '../../common/interceptors/file-upload.interceptor';
 import { uuidParamPipe } from '../../common/pipes/uuid-param.pipe';
+import { buildContentDisposition } from '../storage/file-name';
 import { UploadedFileInput } from '../storage/uploads.service';
 import { AssignmentsService } from './assignments.service';
 import { AssignmentsQueryDto } from './dto/assignments-query.dto';
@@ -51,9 +52,9 @@ export class AssignmentsController {
     @CurrentUser() user: CurrentAuthUser,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    const { data, contentType } = await this.assignmentsService.downloadAttachment(attachmentId, user);
+    const { data, contentType, fileName } = await this.assignmentsService.downloadAttachment(attachmentId, user);
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('Content-Disposition', buildContentDisposition('attachment', fileName));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
     return new StreamableFile(data);

@@ -611,7 +611,7 @@ TagView = { id: string; name: string; count: number }
 ### 4.4 下载作业附件 `GET /api/v1/assignments/files/:attachmentId`
 
 - 权限：🔐 登录（`VISITOR` 403）+ 👤 提交者本人 / 该作业发布者（`ALUMNI`/`WHEEL`）/ `ADMIN`
-- 成功：`200`，返回文件流（`Content-Disposition: attachment`）
+- 成功：`200`，返回文件流（`Content-Disposition: attachment; filename="<ASCII回退>"; filename*=UTF-8''<百分号编码UTF-8文件名>`）
 - 失败：`403` 无权；`404` 附件不存在
 
 ### 4.5 发布作业 `POST /api/v1/assignments`

@@ -477,7 +477,10 @@ export class AssignmentsService {
     return { items, total, page: query.page, pageSize: query.pageSize };
   }
 
-  async downloadAttachment(attachmentId: string, user: CurrentAuthUser): Promise<{ data: Buffer; contentType: string }> {
+  async downloadAttachment(
+    attachmentId: string,
+    user: CurrentAuthUser,
+  ): Promise<{ data: Buffer; contentType: string; fileName: string }> {
     if (user.role === Role.VISITOR) throw new ForbiddenException('无权访问该资源');
     const submission = await this.assignmentsRepository.findSubmissionByAttachmentId(attachmentId);
     if (!submission) throw new NotFoundException('提交记录不存在');

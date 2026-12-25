@@ -10,8 +10,9 @@ export const AVATAR_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 export function fileExtension(name: string): string {
-  const idx = name.lastIndexOf('.')
-  return idx < 0 ? '' : name.slice(idx + 1).toLowerCase()
+  const trimmed = name.trim()
+  const idx = trimmed.lastIndexOf('.')
+  return idx < 0 ? '' : trimmed.slice(idx + 1).toLowerCase()
 }
 
 /**

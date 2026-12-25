@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { CurrentAuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles, Role } from '../../common/decorators/roles.decorator';
 import { AdminFilesService } from './admin-files.service';
+import { buildContentDisposition } from '../storage/file-name';
 import { AdminFilesQueryDto } from './dto/admin-files-query.dto';
 
 @Controller('admin/files')
@@ -21,9 +22,9 @@ export class AdminFilesController {
     @CurrentUser() user: CurrentAuthUser,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    const { data, contentType } = await this.adminFilesService.resolveContent(id, user);
+    const { data, contentType, fileName } = await this.adminFilesService.resolveContent(id, user);
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Content-Disposition', buildContentDisposition('inline', fileName));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
     return new StreamableFile(data);

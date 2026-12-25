@@ -336,12 +336,15 @@ export const articlesApi = {
 }
 
 export const assignmentsApi = {
-  downloadAttachment: async (id: string): Promise<Blob> => {
+  downloadAttachment: async (id: string): Promise<{ blob: Blob; contentDisposition: string | null }> => {
     const path = `/assignments/files/${encodeURIComponent(id)}`
     const res = await withSessionResponse(path, () => fetch(buildUrl(path), {
       credentials: 'include',
     }), false)
-    return res.blob()
+    return {
+      blob: await res.blob(),
+      contentDisposition: res.headers.get('Content-Disposition'),
+    }
   },
   /** keyword 可选：按标题/描述模糊搜索 */
   list: (query: PageQuery & { keyword?: string }) => request<Page<AssignmentItem>>('/assignments', { query }),

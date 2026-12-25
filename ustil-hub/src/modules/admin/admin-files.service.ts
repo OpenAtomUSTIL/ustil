@@ -9,6 +9,7 @@ import { requireRole } from '../../common/permissions';
 import { AuditLogService } from '../audit/audit-log.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { AttachmentRow } from '../storage/attachments.repository';
+import { sanitizeOriginalFileName } from '../storage/file-name';
 import { UploadsService } from '../storage/uploads.service';
 import { UsersService } from '../users/users.service';
 import { AvatarFileRef } from '../users/users.views';
@@ -109,14 +110,15 @@ export class AdminFilesService {
     const items = entries.map((entry): FileItem => {
       if (entry.attachment) {
         const row = entry.attachment;
+        const safeFileName = sanitizeOriginalFileName(row.originalName);
         return {
           id: row.id,
-          fileName: row.originalName,
+          fileName: safeFileName,
           sizeBytes: row.size,
           kind: 'ATTACHMENT',
           uploaderId: row.uploaderId,
           uploaderEmail: uploaderEmails.get(row.uploaderId) ?? null,
-          isImage: this.isImage(row.originalName),
+          isImage: this.isImage(safeFileName),
           referenced: usedBySubmissions.has(row.id) || referencedKeys.has(row.key),
           createdAt: row.createdAt.toISOString(),
         };
@@ -156,7 +158,7 @@ export class AdminFilesService {
   async resolveContent(
     id: string,
     actor: CurrentAuthUser,
-  ): Promise<{ data: Buffer; contentType: string }> {
+  ): Promise<{ data: Buffer; contentType: string; fileName: string }> {
     requireRole(actor, Role.WHEEL, Role.ADMIN);
     if (id.startsWith(AVATAR_ID_PREFIX)) {
       const userId = id.slice(AVATAR_ID_PREFIX.length);
@@ -167,7 +169,8 @@ export class AdminFilesService {
       if (!ref) {
         throw new NotFoundException('文件不存在');
       }
-      return this.uploadsService.resolveFile(ref.key);
+      const stored = await this.uploadsService.resolveFile(ref.key);
+      return { ...stored, fileName: ref.key };
     }
     if (!isUuid(id)) {
       throw new BadRequestException('ID 格式错误');
@@ -176,8 +179,13 @@ export class AdminFilesService {
     if (!row) {
       throw new NotFoundException('文件不存在');
     }
-    if (actor.role === Role.ADMIN) return this.uploadsService.readAttachment(row.id);
-    return this.assignmentsService.downloadAttachment(row.id, actor);
+    const fileName = sanitizeOriginalFileName(row.originalName);
+    if (actor.role === Role.ADMIN) {
+      const stored = await this.uploadsService.readAttachment(row.id);
+      return { ...stored, fileName: stored.fileName ?? fileName };
+    }
+    const downloaded = await this.assignmentsService.downloadAttachment(row.id, actor);
+    return { ...downloaded, fileName: downloaded.fileName ?? fileName };
   }
 
   private async removeAvatar(userId: string, actor: CurrentAuthUser): Promise<void> {

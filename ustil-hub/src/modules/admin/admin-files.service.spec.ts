@@ -179,23 +179,39 @@ describe('AdminFilesService', () => {
     });
   });
 
+  it('列表展示历史乱码附件时自动修复为正确中文文件名', async () => {
+    const garbled = Buffer.from('实验报告.pdf', 'utf8').toString('latin1');
+    filesRepository.list.mockResolvedValue({
+      rows: [{ kind: 'ATTACHMENT', ...attachmentRow, originalName: garbled, fileName: garbled, email: null }],
+      total: 1,
+    });
+    const result = await service.list({ page: 1, pageSize: 20 }, { id: 'admin-1', role: Role.ADMIN });
+    expect(result.items[0].fileName).toBe('实验报告.pdf');
+  });
+
   it('resolveContent：附件与头像均可取回内容（正常路径）', async () => {
     uploadsService.getAttachmentRow.mockResolvedValue(attachmentRow);
-    assignmentsService.downloadAttachment.mockResolvedValue({ data: Buffer.from('x'), contentType: 'application/pdf' });
+    assignmentsService.downloadAttachment.mockResolvedValue({
+      data: Buffer.from('x'),
+      contentType: 'application/pdf',
+      fileName: '作业.pdf',
+    });
 
     await expect(
       service.resolveContent(attachmentRow.id, { id: 'wheel-1', role: Role.WHEEL }),
-    ).resolves.toEqual({ data: Buffer.from('x'), contentType: 'application/pdf' });
+    ).resolves.toEqual({ data: Buffer.from('x'), contentType: 'application/pdf', fileName: '作业.pdf' });
     expect(assignmentsService.downloadAttachment).toHaveBeenCalledWith(attachmentRow.id, { id: 'wheel-1', role: Role.WHEEL });
     expect(uploadsService.readAttachment).not.toHaveBeenCalled();
     expect(uploadsService.resolveFile).not.toHaveBeenCalled();
 
     uploadsService.resolveFile.mockResolvedValue({ data: Buffer.from('x'), contentType: 'image/png' });
     usersService.getAvatarFileForAdmin.mockResolvedValue({ key: 'avatar-key.png' });
-    await service.resolveContent('avatar:01890a5d-ac96-7000-8000-000000000001', {
-      id: 'wheel-1',
-      role: Role.WHEEL,
-    });
+    await expect(
+      service.resolveContent('avatar:01890a5d-ac96-7000-8000-000000000001', {
+        id: 'wheel-1',
+        role: Role.WHEEL,
+      }),
+    ).resolves.toEqual({ data: Buffer.from('x'), contentType: 'image/png', fileName: 'avatar-key.png' });
     expect(usersService.getAvatarFileForAdmin).toHaveBeenCalledWith(
       '01890a5d-ac96-7000-8000-000000000001',
     );

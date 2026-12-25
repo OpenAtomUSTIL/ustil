@@ -9,6 +9,7 @@ import {
   STORAGE_SERVICE,
   isValidStorageKey,
 } from './storage.types';
+import { sanitizeOriginalFileName } from './file-name';
 
 export interface UploadedFileInput {
   buffer: Buffer;
@@ -87,7 +88,8 @@ export class UploadsService {
     if (!file || !file.buffer || file.buffer.length === 0) {
       throw new BadRequestException('请上传文件');
     }
-    const ext = this.fileExt(file.originalname);
+    const safeName = sanitizeOriginalFileName(file.originalname);
+    const ext = this.fileExt(safeName);
     const mime = file.mimetype.toLowerCase();
     const allowedMimes = allowed[ext];
     if (!allowedMimes || !allowedMimes.includes(mime)) {
@@ -109,7 +111,8 @@ export class UploadsService {
     return {
       id: row.id,
       key: row.key,
-      originalName: row.originalName,
+      // 读取时也经过规范化与乱码修复，兼容历史库中已乱码的存量记录
+      originalName: sanitizeOriginalFileName(row.originalName, this.fileExt(row.key)),
       size: row.size,
       mime: row.mime,
       // 私有附件永远走作业权限校验，不能暴露 local / R2 的通用读取出口。
@@ -126,11 +129,12 @@ export class UploadsService {
     const ext = this.validate(file, ASSIGNMENT_ALLOWED);
     const key = `assignment-${this.buildKey(ext)}`;
     const size = file.size > 0 ? file.size : file.buffer.length;
+    const originalName = sanitizeOriginalFileName(file.originalname, ext);
     await this.storage.put(key, file.buffer, file.mimetype.toLowerCase());
     try {
       const row = await this.attachmentsRepository.insert({
         key,
-        originalName: file.originalname,
+        originalName,
         size,
         mime: file.mimetype.toLowerCase(),
         uploaderId,
@@ -180,7 +184,12 @@ export class UploadsService {
   }
 
   async getAttachmentRow(id: string): Promise<AttachmentRow | null> {
-    return this.attachmentsRepository.findById(id);
+    const row = await this.attachmentsRepository.findById(id);
+    if (!row) return null;
+    return {
+      ...row,
+      originalName: sanitizeOriginalFileName(row.originalName, this.fileExt(row.key)),
+    };
   }
 
   /** 存储对象字节数；key 非法或对象不存在返回 null */
@@ -211,9 +220,13 @@ export class UploadsService {
     return this.storage.get(key);
   }
 
-  async readAttachment(id: string): Promise<{ data: Buffer; contentType: string }> {
+  async readAttachment(id: string): Promise<{ data: Buffer; contentType: string; fileName: string }> {
     const row = await this.attachmentsRepository.findById(id);
     if (!row) throw new NotFoundException('文件不存在');
-    return this.storage.get(row.key);
+    const stored = await this.storage.get(row.key);
+    return {
+      ...stored,
+      fileName: sanitizeOriginalFileName(row.originalName, this.fileExt(row.key)),
+    };
   }
 }

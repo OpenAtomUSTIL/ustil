@@ -117,6 +117,49 @@ describe('UploadsService', () => {
     expect(attachmentsRepository.insert).toHaveBeenCalled();
   });
 
+  it('保存作业附件：正确保存中文文件名、修复历史乱码并清洗路径/控制字符', async () => {
+    const uploaderId = '01890a5d-ac96-7000-8000-000000000002';
+    const mojibake = Buffer.from('实验报告.pdf', 'utf8').toString('latin1');
+
+    const repaired = await service.saveAssignmentFile(
+      {
+        buffer: Buffer.from('pdf-bytes'),
+        originalname: mojibake,
+        mimetype: 'application/pdf',
+        size: 9,
+      },
+      uploaderId,
+    );
+    expect(repaired.originalName).toBe('实验报告.pdf');
+    expect(attachmentsRepository.insert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ originalName: '实验报告.pdf' }),
+    );
+
+    const sanitized = await service.saveAssignmentFile(
+      {
+        buffer: Buffer.from('pdf-bytes'),
+        originalname: '../目录/中文作业\r\n.pdf',
+        mimetype: 'application/pdf',
+        size: 9,
+      },
+      uploaderId,
+    );
+    expect(sanitized.originalName).toBe('中文作业.pdf');
+
+    // 历史库中已乱码的存量行在读取视图与下载时也会自动还原
+    attachmentsRepository.findById.mockResolvedValueOnce({
+      id: '01890a5d-ac96-7000-8000-0000000000c1',
+      key: 'assignment-01890a5d-ac96-7000-8000-0000000000c1.pdf',
+      originalName: mojibake,
+      size: 9,
+      mime: 'application/pdf',
+      uploaderId,
+      createdAt: new Date(),
+    });
+    const view = await service.getAttachmentView('01890a5d-ac96-7000-8000-0000000000c1');
+    expect(view?.originalName).toBe('实验报告.pdf');
+  });
+
   it('扩展名与 mime 不匹配返回 400', async () => {
     await expect(
       service.saveAssignmentFile(
