@@ -34,7 +34,7 @@ const initials = computed(() => initialsOf(props.nickname))
     :data-tone="tone"
     aria-hidden="true"
   >
-    <img v-if="avatarUrl" :src="avatarUrl" :alt="nickname">
+    <img v-if="avatarUrl" :src="avatarUrl" :alt="nickname" loading="lazy">
     <template v-else>{{ initials }}</template>
   </span>
 </template>

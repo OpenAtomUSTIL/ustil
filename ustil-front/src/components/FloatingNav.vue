@@ -12,8 +12,8 @@ import { computeNavCapabilities, getMainChannels, resolveActiveChannel, buildOrb
 import { computePanelRect } from '@/utils/orb-position'
 import { KEYWORD_MAX } from '@/utils/limits'
 import { roleLabel } from '@/utils/format'
-import { cycleTheme, resolvedTheme, themeMode } from '@/utils/theme'
 import AppAvatar from '@/components/AppAvatar.vue'
+import ThemeModeSwitch from '@/components/ThemeModeSwitch.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -41,9 +41,6 @@ const unreadLabel = computed(() =>
 )
 const orbAriaLabel = computed(() =>
   buildOrbAriaLabel(open.value, activeChannel.value.label, notifications.unreadCount),
-)
-const themeLabel = computed(() =>
-  themeMode.value === 'system' ? '跟随系统' : themeMode.value === 'dark' ? '深色模式' : '浅色模式',
 )
 const nickname = computed(() => auth.user?.nickname ?? '')
 const avatarUrl = computed(() => auth.user?.avatarUrl ?? '')
@@ -425,27 +422,9 @@ onBeforeUnmount(() => {
           <p class="fnav-guest-note">登录后可浏览文章、参与讨论与协作。</p>
         </div>
 
-        <!-- 底部工具条：主题三态切换 + ICP 备案 -->
+        <!-- 底部工具条：主题三态切换（跟随系统 / 浅色 / 深色）+ ICP 备案 -->
         <footer class="fnav-footer">
-          <button
-            class="fnav-theme-btn"
-            type="button"
-            :aria-label="`当前主题：${themeLabel}，点击切换`"
-            @click="cycleTheme"
-          >
-            <svg v-if="themeMode === 'system'" class="fnav-ic" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" />
-              <path d="M9.5 20h5M12 16.5V20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-            <svg v-else-if="resolvedTheme === 'dark'" class="fnav-ic" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20.2 14.4A8.6 8.6 0 0 1 9.6 3.8a8.6 8.6 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-            </svg>
-            <svg v-else class="fnav-ic" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
-              <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M5.2 18.8l1.4-1.4M17.4 6.6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-            <span>{{ themeLabel }}</span>
-          </button>
+          <ThemeModeSwitch variant="segmented" />
 
           <a class="fnav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
             辽ICP备2026004720号
@@ -560,11 +539,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: var(--br-pill);
-  background: color-mix(in srgb, var(--bg-raised) 86%, transparent);
-  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-elevated) 90%, transparent);
+  color: var(--text-primary);
   border: var(--bw-sm) solid var(--border-strong);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--shadow-lift);
   touch-action: none;
   user-select: none;
@@ -573,37 +552,37 @@ onBeforeUnmount(() => {
   transition:
     opacity var(--t-med) var(--ease),
     box-shadow var(--t-fast) var(--ease),
-    background var(--t-fast) var(--ease),
-    border-color var(--t-fast) var(--ease),
+    background-color var(--t-theme) var(--ease),
+    border-color var(--t-theme) var(--ease),
     transform var(--t-fast) var(--ease);
 }
 
 .fnav-orb.is-snapping {
   transition:
-    left 220ms var(--ease),
-    top 220ms var(--ease),
+    left 220ms var(--ease-spring),
+    top 220ms var(--ease-spring),
     opacity var(--t-med) var(--ease),
     box-shadow var(--t-fast) var(--ease),
-    background var(--t-fast) var(--ease);
+    background-color var(--t-theme) var(--ease);
 }
 
 .fnav-orb:hover,
 .fnav-orb:focus-visible {
   opacity: 1;
-  border-color: var(--clay);
+  border-color: var(--accent);
   transform: translateY(-1px);
 }
 
 .fnav-orb.is-channel {
-  border-color: var(--tint-clay-bd);
-  box-shadow: 0 0 0 3px var(--tint-clay-bg), var(--shadow-lift);
+  border-color: var(--accent-soft-border);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-lift);
 }
 
 .fnav-orb.is-open {
-  background: var(--clay);
-  color: var(--gray-000);
-  border-color: var(--clay);
-  box-shadow: 0 0 0 4px var(--tint-clay-bg), var(--shadow-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-lg);
 }
 
 .fnav-orb.is-dragging {
@@ -627,7 +606,11 @@ onBeforeUnmount(() => {
 .fnav-orb-logo {
   width: 1.55rem;
   height: 1.55rem;
-  color: var(--clay);
+  color: var(--gold-logo);
+}
+
+.fnav-orb.is-open .fnav-orb-logo {
+  color: var(--on-accent);
 }
 
 .fnav-channel-dot {
@@ -636,7 +619,7 @@ onBeforeUnmount(() => {
   width: 0.32rem;
   height: 0.32rem;
   border-radius: 50%;
-  background: var(--clay);
+  background: var(--accent);
 }
 
 .fnav-orb-badge {
@@ -650,9 +633,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: var(--br-pill);
-  background: var(--clay);
-  color: var(--gray-000);
-  border: 2px solid var(--bg-page);
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 2px solid var(--bg);
   font-size: 0.65rem;
   font-weight: var(--fw-semibold);
   line-height: 1;
@@ -664,10 +647,10 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 74;
-  background: transparent;
+  background: color-mix(in srgb, var(--overlay-dim) 45%, transparent);
 }
 
-/* ============ 紧凑浮层面板（z-index: 76） ============ */
+/* ============ 紧凑浮层面板（z-index: 76；深色模式加深配毛玻璃） ============ */
 .fnav-panel {
   position: fixed;
   z-index: 76;
@@ -677,13 +660,17 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 1rem 1.1rem;
-  background: var(--bg-raised);
-  color: var(--ink);
+  background: var(--modal-bg);
+  color: var(--text-primary);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-16);
-  box-shadow: var(--shadow-lift);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+:root[data-theme='dark'] .fnav-panel {
+  border-color: var(--border-strong);
 }
 
 .fnav-panel-enter-active,
@@ -840,9 +827,9 @@ onBeforeUnmount(() => {
 }
 
 .fnav-channel.is-active {
-  background: var(--tint-clay-bg);
-  border-color: var(--tint-clay-bd);
-  color: var(--clay-dark);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
   font-weight: var(--fw-semibold);
 }
 
@@ -1005,8 +992,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: var(--br-pill);
-  background: var(--clay);
-  color: var(--gray-000);
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 0.68rem;
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;

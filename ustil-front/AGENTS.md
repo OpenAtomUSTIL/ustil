@@ -99,7 +99,7 @@
 
 ## 10. 选型现状（已落地，`MUST NOT` 擅自更换）
 
-- **UI 组件库**：自研组件 + 手写 CSS（设计令牌见 `src/styles/tokens.css`），`MUST NOT` 引入 Element Plus / Naive UI 等 UI 库
+- **UI 组件库**：自研组件 + 手写 CSS（双模式独立语义令牌见 `src/styles/tokens.css`：浅色暖米白 `#F6F4EF` / 深色炭黑 `#17181A`，核心语义变量 `--bg` / `--surface` / `--text-primary` / `--accent` / `--border`，支持 `light / dark / system` 三态切换与 `ThemeModeSwitch.vue`，`/settings?tab=appearance` 可管理），`MUST NOT` 引入 Element Plus / Naive UI 等 UI 库，组件 `MUST NOT` 写死主题色
 - **状态管理**：Pinia（登录态唯一来源 `src/stores/auth.ts`；未读通知 `src/stores/notifications.ts`；后台摘要 `src/stores/adminSummary.ts`；AI 助手挂载点 `src/stores/aiAssistant.ts`）
 - **导航与壳层（v13.0 阶段一）**：已取消常驻顶栏 `AppHeader.vue`；前台（`meta.layout !== 'admin'`）采用可拖拽贴边悬浮球导航 `FloatingNav.vue`（组合式函数 `useDraggableOrb` + `src/utils/orb-position.ts`）；管理后台（`meta.layout === 'admin'`）独立使用 `AdminLayout.vue` + `AdminHeader.vue`（不渲染前台页脚与悬浮球）
 - **路由守卫**：`src/router/index.ts` 全局 `beforeEach`，`meta.requiresAuth` / `meta.guestOnly` / `meta.requiresRole` / `meta.layout` 约定，一文件一路由（`_public.*` / `_guest.*` / `_authenticated.*` / `_admin.*`）

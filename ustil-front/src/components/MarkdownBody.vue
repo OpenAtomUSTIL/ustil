@@ -101,7 +101,7 @@ function onClick(event: MouseEvent): void {
 
 <style scoped>
 .md-body :deep(pre) {
-  background: var(--gray-100);
+  background: var(--surface-subtle);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-8);
   padding: 0.75rem 1rem 0.75rem 0.25rem;
@@ -133,8 +133,8 @@ function onClick(event: MouseEvent): void {
   width: 2.5em;
   padding-right: 0.5em;
   text-align: right;
-  color: var(--ink-faint);
-  background: var(--gray-100);
+  color: var(--text-faint);
+  background: var(--surface-subtle);
   user-select: none;
 }
 

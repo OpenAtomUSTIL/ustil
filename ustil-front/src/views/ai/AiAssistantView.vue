@@ -422,8 +422,9 @@ onMounted(async () => {
 .ws-user-text {
   padding: 0.65rem 1rem;
   border-radius: var(--br-12);
-  background: var(--ink);
-  color: var(--ink-inverse);
+  background: var(--chat-user-bg);
+  color: var(--chat-user-fg);
+  border: var(--bw-sm) solid var(--chat-user-bd);
   font-size: var(--fs-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -432,8 +433,9 @@ onMounted(async () => {
 .ws-msg--assistant .ws-body {
   padding: 0.9rem 1.1rem;
   border-radius: var(--br-12);
-  background: var(--bg-sunken);
+  background: var(--surface-subtle);
   border: var(--bw-sm) solid var(--border);
+  color: var(--text-primary);
   font-size: var(--fs-meta);
 }
 
@@ -489,9 +491,9 @@ onMounted(async () => {
   resize: vertical;
   padding: 0.7rem 0.9rem;
   border-radius: var(--br-12);
-  border: var(--bw-sm) solid var(--border-strong);
-  background: var(--bg-sunken);
-  color: var(--ink);
+  border: var(--bw-sm) solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
   font: inherit;
 }
 

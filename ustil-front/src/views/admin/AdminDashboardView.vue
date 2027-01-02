@@ -168,9 +168,9 @@ onMounted(load)
         <section class="wb-card">
           <div class="wb-card-head">
             <h2>知识与 AI 状态</h2>
-            <span class="badge badge-clay">v13.0 后续阶段</span>
+            <span class="badge badge-soon">即将上线更多模型扩展</span>
           </div>
-          <p class="wb-card-desc">数据库 RAG 索引与 AI 助手配额监控将在阶段二、三、四上线后实时接入此处。</p>
+          <p class="wb-card-desc">管理阿里云百炼 RAG 双库索引、通用 AI 每日配额与全站熔断状态。</p>
 
           <div class="service-slots">
             <div class="service-slot">
@@ -219,40 +219,42 @@ onMounted(load)
   flex-direction: column;
   gap: 0.25rem;
   padding: 1.05rem 1.15rem;
-  background: var(--bg-raised);
+  background: var(--surface);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-12);
-  transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  box-shadow: var(--shadow-sm);
+  transition: background-color var(--t-theme) var(--ease), border-color var(--t-theme) var(--ease), box-shadow var(--t-theme) var(--ease), transform var(--t-fast) var(--ease);
 }
 
 .kpi-card:hover {
-  border-color: var(--clay);
+  background: var(--surface-hover);
+  border-color: var(--accent);
   transform: translateY(-1px);
 }
 
 .kpi-card.is-attention {
-  border-color: var(--tint-clay-bd);
-  background: var(--tint-clay-bg);
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
 }
 
 .kpi-card b {
   font-family: var(--font-serif);
   font-size: 1.85rem;
-  font-weight: var(--fw-regular);
+  font-weight: var(--fw-semibold);
   line-height: 1.1;
-  color: var(--ink);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .kpi-card span {
   font-size: var(--fs-meta);
   font-weight: var(--fw-semibold);
-  color: var(--ink);
+  color: var(--text-primary);
 }
 
 .kpi-card small {
   font-size: var(--fs-small);
-  color: var(--ink-faint);
+  color: var(--text-muted);
 }
 
 .wb-panels {

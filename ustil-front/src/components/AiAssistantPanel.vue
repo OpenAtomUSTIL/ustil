@@ -473,6 +473,8 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 75;
   background: var(--overlay-dim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   justify-content: flex-end;
 }
@@ -480,12 +482,18 @@ onBeforeUnmount(() => {
 .ai-drawer {
   width: min(100%, 34rem);
   height: 100dvh;
-  background: var(--bg-raised);
-  color: var(--ink);
+  background: var(--modal-bg);
+  color: var(--text-primary);
   border-left: var(--bw-sm) solid var(--border);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   display: flex;
   flex-direction: column;
+}
+
+:root[data-theme='dark'] .ai-drawer {
+  border-left-color: var(--border-strong);
 }
 
 .ai-drawer-enter-active,
@@ -773,8 +781,9 @@ onBeforeUnmount(() => {
 .aid-user-text {
   padding: 0.65rem 0.95rem;
   border-radius: var(--br-12);
-  background: var(--ink);
-  color: var(--ink-inverse);
+  background: var(--chat-user-bg);
+  color: var(--chat-user-fg);
+  border: var(--bw-sm) solid var(--chat-user-bd);
   font-size: var(--fs-meta);
   line-height: 1.6;
   white-space: pre-wrap;
@@ -784,8 +793,9 @@ onBeforeUnmount(() => {
 .aid-msg--assistant .aid-msg-body {
   padding: 0.85rem 1rem;
   border-radius: var(--br-12);
-  background: var(--bg-sunken);
+  background: var(--surface-subtle);
   border: var(--bw-sm) solid var(--border);
+  color: var(--text-primary);
   font-size: var(--fs-meta);
 }
 
@@ -857,9 +867,9 @@ onBeforeUnmount(() => {
   resize: none;
   padding: 0.65rem 0.85rem;
   border-radius: var(--br-12);
-  border: var(--bw-sm) solid var(--border-strong);
-  background: var(--bg-sunken);
-  color: var(--ink);
+  border: var(--bw-sm) solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
   font: inherit;
   font-size: var(--fs-meta);
   line-height: 1.55;

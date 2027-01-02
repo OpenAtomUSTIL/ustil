@@ -7,10 +7,10 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useAdminSummaryStore } from '@/stores/adminSummary'
 import { useToastStore } from '@/stores/toast'
-import { cycleTheme, resolvedTheme, themeMode } from '@/utils/theme'
 import { roleLabel } from '@/utils/format'
 import { ADMIN_NAV_ITEMS, findAdminNavItem } from '@/utils/admin-nav'
 import AppAvatar from '@/components/AppAvatar.vue'
+import ThemeModeSwitch from '@/components/ThemeModeSwitch.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,9 +23,6 @@ const quickInputRef = ref<HTMLInputElement | null>(null)
 const quickWrapRef = ref<HTMLElement | null>(null)
 
 const currentNav = computed(() => findAdminNavItem(route.name))
-const themeLabel = computed(() =>
-  themeMode.value === 'system' ? '跟随系统' : themeMode.value === 'dark' ? '深色模式' : '浅色模式',
-)
 
 const filteredItems = computed(() => {
   const q = quickQuery.value.trim().toLowerCase()
@@ -158,25 +155,7 @@ onBeforeUnmount(() => {
 
         <RouterLink class="ah-link" :to="{ name: 'home' }">← 返回前台</RouterLink>
 
-        <button
-          class="ah-icon-btn"
-          type="button"
-          :aria-label="`${themeLabel}（点击切换）`"
-          :title="themeLabel"
-          @click="cycleTheme"
-        >
-          <svg v-if="themeMode === 'system'" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" />
-            <path d="M9.5 20h5M12 16.5V20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-          </svg>
-          <svg v-else-if="resolvedTheme === 'dark'" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20.2 14.4A8.6 8.6 0 0 1 9.6 3.8a8.6 8.6 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
-            <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M5.2 18.8l1.4-1.4M17.4 6.6l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-          </svg>
-        </button>
+        <ThemeModeSwitch variant="segmented" />
 
         <div v-if="auth.user" class="ah-account">
           <RouterLink class="ah-user" :to="{ name: 'user-profile', params: { id: auth.user.username } }">
@@ -196,9 +175,9 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-bottom: var(--bw-sm) solid var(--border);
 }
 
@@ -234,7 +213,7 @@ onBeforeUnmount(() => {
 .ah-logo {
   width: 1.45rem;
   height: 1.45rem;
-  color: var(--clay);
+  color: var(--gold-logo);
   flex: none;
 }
 
@@ -306,8 +285,10 @@ onBeforeUnmount(() => {
   padding: 0.65rem;
   border-radius: var(--br-12);
   border: var(--bw-sm) solid var(--border);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-lift);
+  background: var(--modal-bg);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   z-index: 60;
 }
 

@@ -1,84 +1,215 @@
 /* ============================================================
-   USTIL Forum — 设计令牌
-   色值/圆角/阴影/版式宽度为 REA 逆向测得的事实度量（见 docs/），
-   命名与组织为本项目自有；字体使用开源替代，不含任何专有字体文件。
+   USTIL Forum — 双模式语义设计令牌（暖米白浅色 / 炭黑深色 独立双套色板）
+   核心原则：
+   - 独立设计双套色板，绝非简单黑白反色
+   - 统一使用语义变量（--bg / --surface / --text-primary / --accent / --border 等）
+   - 层次：页面背景 < 卡片 < 悬浮层 < 弹窗
+   - 浅色靠边框 + 轻微阴影；深色靠亮度差 + 细边框 + 弹窗微加深与毛玻璃
    ============================================================ */
 
 :root {
-  /* —— 暖灰阶（纸感）—— */
-  --gray-000: #ffffff;
-  --gray-050: #faf9f5;   /* 全站主背景 */
-  --gray-100: #f5f4ed;
-  --gray-150: #f0eee6;
-  --gray-200: #e8e6dc;   /* 次级填充 */
-  --gray-250: #dedcd1;
-  --gray-300: #d1cfc5;
-  --gray-350: #c2c0b6;
-  --gray-400: #b0aea5;   /* 主描边 */
-  --gray-450: #9c9a92;
-  --gray-500: #87867f;
-  --gray-550: #73726c;
-  --gray-600: #5e5d59;
-  --gray-700: #3d3d3a;
-  --gray-750: #30302e;
-  --gray-800: #262624;
-  --gray-900: #1a1918;
-  --gray-950: #141413;   /* 正文墨色 / 深色底 */
+  color-scheme: light dark;
 
-  /* —— 强调与品牌调色板 —— */
-  --clay: #d97757;         /* 主强调（陶土橙） */
-  --clay-hover: #c6613f;
-  --clay-dark: #c46849;
-  --clay-soft: #ebc9b7;    /* peach */
-  --cactus: #bcd1ca;
-  --mineral: #629987;
-  --heather: #cbcadb;
-  --plum: #827dbd;
-  --sky: #6a9bcc;
-  --error: #bf4d43;
-  --ok: #2c84db;
+  /* ============ 核心语义色板（light-dark() 原生支持，配合 data-theme 精确锁定） ============ */
+  --bg: light-dark(#F6F4EF, #17181A);
+  --surface: light-dark(#FFFFFF, #1F2023);
+  --surface-hover: light-dark(#EFEBE3, #26272B);
+  --surface-elevated: light-dark(#FFFFFF, #26272B);
+  --surface-subtle: light-dark(#F3EFE8, #191A1D);
+  --modal-bg: light-dark(#FFFFFF, #1C1D20);
+  --input-bg: light-dark(#FAF8F4, #26272B);
+  --input-border: light-dark(#D8D2C7, #3D3E44);
+  --border: light-dark(#E2DDD4, #333438);
+  --border-strong: light-dark(#CFC9BE, #44454A);
+  --border-dashed: light-dark(#CFC9BE, #44454A);
 
-  --line-warm: #e3dacc;    /* 高频暖描边/分隔色 */
+  --text-primary: light-dark(#22201C, #F2EFE9);
+  --text-muted: light-dark(#6B665E, #A8A49C);
+  --text-faint: light-dark(#9A948B, #77736B);
+  --on-accent: #FFFFFF;
 
-  /* —— 反色横幅（hero/footer）：两种主题下均为暗带，深色下略深于页面不翻白 —— */
-  --bg-band: var(--gray-950);
-  --ink-band: var(--gray-050);
-  --ink-band-muted: var(--gray-400);
-  --band-accent: var(--clay-soft);
-  --band-line: rgba(227, 218, 204, 0.16);
-  --band-fill: rgba(250, 249, 245, 0.05);
-  --band-border: rgba(227, 218, 204, 0.18);
-  --band-glow: rgba(217, 119, 87, 0.28);
-  --band-hover: rgba(217, 119, 87, 0.08);
+  --accent: light-dark(#D97758, #E8896B);
+  --accent-hover: light-dark(#C96547, #F09B7E);
+  --accent-strong: light-dark(#A64D34, #F09B7E);
+  --accent-soft: light-dark(#FBE9E2, #3A2420);
+  --accent-soft-border: light-dark(#F0CFC4, #5C3730);
 
-  /* —— 主题适配专用（v8.0 职责拆分）—— */
-  --link-hover: var(--clay-dark);          /* 链接/作者 hover 文字 */
-  --selection-bg: rgba(217, 119, 87, 0.22);
-  --selection-ink: var(--ink);
-  --ink-on-color: #24231f;                 /* 彩底深字：固定不随主题翻转 */
-  --error-hover: #a53e35;
+  /* 金色品牌 Logo（深浅独立调校，温润不刺眼） */
+  --gold-logo: light-dark(#C88E3A, #EAB566);
 
-  /* —— 语义别名 —— */
-  --bg-page: var(--gray-050);
-  --bg-sunken: var(--gray-100);
-  --bg-raised: var(--gray-000);
-  --bg-inverse: var(--gray-950);
-  --ink: var(--gray-950);
-  --ink-muted: var(--gray-600);
-  --ink-faint: var(--gray-500);
-  --ink-inverse: var(--gray-050);
-  --border: var(--line-warm);
-  --border-strong: var(--gray-300);
-  --accent: var(--clay);
-  --accent-interactive: var(--clay-hover);
+  /* 身份标签：独立柔和暗橙/语义底，绝不与实心主按钮撞色 */
+  --role-admin-bg: light-dark(#FBE9E2, #3A2420);
+  --role-admin-fg: light-dark(#A64D34, #F09B7E);
+  --role-wheel-bg: light-dark(#F7ECE6, #36241F);
+  --role-wheel-fg: light-dark(#9F533A, #F0A688);
+  --role-alumni-bg: light-dark(#E7F3ED, #1A2F29);
+  --role-alumni-fg: light-dark(#25664C, #7ECBA9);
+  --role-member-bg: light-dark(#EAF2FA, #1B2835);
+  --role-member-fg: light-dark(#2D6291, #8DC0EB);
+  --role-visitor-bg: light-dark(#EFECE6, #292A2F);
+  --role-visitor-fg: light-dark(#6B665E, #A8A49C);
 
-  /* —— 描边 —— */
+  /* 语义状态色（成功 / 警告 / 错误 / 信息 / 强调紫 / 即将上线） */
+  --success: light-dark(#2F7D5E, #6DC19E);
+  --success-bg: light-dark(#E8F4EE, #1A2E28);
+  --success-bd: light-dark(#B8DFCE, #2E5246);
+
+  --warning: light-dark(#B56A1F, #E6A75C);
+  --warning-bg: light-dark(#FCF1E2, #312416);
+  --warning-bd: light-dark(#F0D2A8, #593F23);
+
+  --error: light-dark(#C4453B, #EC7A72);
+  --error-hover: light-dark(#A8362D, #D9645B);
+  --error-bg: light-dark(#FCECEB, #351E1E);
+  --error-bd: light-dark(#F2C4C0, #5F3232);
+
+  --info: light-dark(#3B72A4, #84B4E0);
+  --info-bg: light-dark(#EAF2FA, #1C2835);
+  --info-bd: light-dark(#C2D8EC, #2F455C);
+
+  --plum: light-dark(#6F62A8, #ABA3DF);
+  --plum-bg: light-dark(#F0EDF9, #252238);
+  --plum-bd: light-dark(#D6D0EC, #403B5E);
+
+  --ok: var(--info);
+  --cactus: light-dark(#D8E8E2, #25403A);
+  --heather: light-dark(#DDD9EE, #2E2B42);
+  --peach: light-dark(#F5D8CC, #3D2923);
+
+  /* 「即将上线」等阶段提示小标签（深浅独立，柔和不刺眼） */
+  --badge-soon-bg: light-dark(#F2EDE4, #28292D);
+  --badge-soon-fg: light-dark(#7D6D54, #B8A88E);
+  --badge-soon-bd: light-dark(#E2D8C6, #3E3D3A);
+
+  /* 阴影系统 */
+  --shadow: light-dark(
+    0 4px 14px rgba(60, 50, 40, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.28)
+  );
+  --shadow-sm: light-dark(
+    0 2px 8px rgba(60, 50, 40, 0.06),
+    0 2px 10px rgba(0, 0, 0, 0.22)
+  );
+  --shadow-md: var(--shadow);
+  --shadow-lg: light-dark(
+    0 8px 24px rgba(60, 50, 40, 0.12),
+    0 10px 28px rgba(0, 0, 0, 0.42)
+  );
+  --shadow-modal: light-dark(
+    0 16px 40px rgba(45, 38, 30, 0.16),
+    0 20px 48px rgba(0, 0, 0, 0.56)
+  );
+  --shadow-lift: light-dark(
+    0 10px 28px rgba(60, 50, 40, 0.13),
+    0 12px 32px rgba(0, 0, 0, 0.48)
+  );
+
+  /* 遮罩、焦点环、选区、原生控件适配 */
+  --overlay-dim: light-dark(rgba(34, 32, 28, 0.40), rgba(10, 11, 13, 0.66));
+  --ring-focus: light-dark(rgba(217, 119, 88, 0.28), rgba(232, 137, 107, 0.42));
+  --selection-bg: light-dark(rgba(217, 119, 88, 0.22), rgba(232, 137, 107, 0.32));
+  --selection-ink: var(--text-primary);
+  --toggle-knob: light-dark(#FFFFFF, #F2EFE9);
+  --scrollbar-thumb: light-dark(#CFC9BE, #3E4046);
+  --scrollbar-thumb-hover: light-dark(#B5AEA2, #54565E);
+
+  /* AI 对话用户气泡（深色避免刺眼纯白块） */
+  --chat-user-bg: light-dark(#22201C, #3A2420);
+  --chat-user-fg: light-dark(#F6F4EF, #F2EFE9);
+  --chat-user-bd: light-dark(#22201C, #5C3730);
+
+  /* 头像双套柔和配色（深色低眩光，绝不刺眼） */
+  --avatar-default-bg: light-dark(#EFEBE3, #2A2B30);
+  --avatar-default-fg: light-dark(#4F4A43, #D4D0C8);
+  --avatar-clay-bg: light-dark(#FBE9E2, #3A2420);
+  --avatar-clay-fg: light-dark(#B85C42, #F09B7E);
+  --avatar-cactus-bg: light-dark(#E3F0EB, #1D342E);
+  --avatar-cactus-fg: light-dark(#26664C, #82CEB0);
+  --avatar-sky-bg: light-dark(#E8F1FA, #1E2E3F);
+  --avatar-sky-fg: light-dark(#2E6190, #91C3EC);
+  --avatar-plum-bg: light-dark(#EFEAF8, #2B2740);
+  --avatar-plum-fg: light-dark(#5E529A, #BDB6E8);
+
+  /* 贡献热力图绿阶（浅色柔绿 / 深色低眩光翠绿） */
+  --hm-0: light-dark(#EFECE6, #232428);
+  --hm-1: light-dark(#A7E3B8, #163E2C);
+  --hm-2: light-dark(#58C77A, #1D5E40);
+  --hm-3: light-dark(#339E55, #2E8B5B);
+  --hm-4: light-dark(#1F733E, #4CC383);
+
+  /* 反色横幅（hero / footer）：双主题下均为温润深炭带，不刺眼不翻白 */
+  --bg-band: light-dark(#22201C, #121315);
+  --ink-band: light-dark(#F6F4EF, #F2EFE9);
+  --ink-band-muted: light-dark(#B7B1A7, #98948C);
+  --band-accent: light-dark(#F0A88E, #F09B7E);
+  --band-line: light-dark(rgba(226, 221, 212, 0.16), rgba(242, 239, 233, 0.10));
+  --band-fill: light-dark(rgba(246, 244, 239, 0.05), rgba(242, 239, 233, 0.04));
+  --band-border: light-dark(rgba(226, 221, 212, 0.18), rgba(242, 239, 233, 0.12));
+  --band-glow: light-dark(rgba(217, 119, 88, 0.26), rgba(232, 137, 107, 0.22));
+  --band-hover: light-dark(rgba(217, 119, 88, 0.12), rgba(232, 137, 107, 0.12));
+
+  /* ============ 向后兼容语义别名（全站既有组件自动无缝升级） ============ */
+  --bg-page: var(--bg);
+  --bg-raised: var(--surface);
+  --bg-sunken: var(--surface-subtle);
+  --bg-inverse: light-dark(#22201C, #F2EFE9);
+  --ink: var(--text-primary);
+  --ink-muted: var(--text-muted);
+  --ink-faint: var(--text-faint);
+  --ink-inverse: light-dark(#F6F4EF, #17181A);
+
+  --clay: var(--accent);
+  --clay-hover: var(--accent-hover);
+  --clay-dark: var(--accent-strong);
+  --clay-soft: var(--peach);
+  --mineral: var(--success);
+  --sky: var(--info);
+  --line-warm: var(--border);
+  --link-hover: var(--accent-strong);
+  --accent-interactive: var(--accent-hover);
+  --error-hover: light-dark(#A8362D, #D9645B);
+  --ink-on-color: #1F1D1A;
+
+  /* 兼容旧 tint 命名 */
+  --tint-clay-bg: var(--accent-soft);
+  --tint-clay-bd: var(--accent-soft-border);
+  --tint-mineral-bg: var(--success-bg);
+  --tint-mineral-bd: var(--success-bd);
+  --tint-sky-bg: var(--info-bg);
+  --tint-sky-bd: var(--info-bd);
+  --tint-plum-bg: var(--plum-bg);
+  --tint-plum-bd: var(--plum-bd);
+  --tint-error-bg: var(--error-bg);
+  --tint-error-bd: var(--error-bd);
+  --tint-peach-bg: light-dark(#FBE9E2, #3A2420);
+  --tint-peach-bd: light-dark(#EECABD, #5C3730);
+
+  /* 暖灰阶兼容映射（保证零散引用 --gray-* 的组件深浅皆协调） */
+  --gray-000: light-dark(#FFFFFF, #1F2023);
+  --gray-050: light-dark(#F6F4EF, #17181A);
+  --gray-100: light-dark(#F3EFE8, #191A1D);
+  --gray-150: light-dark(#EFEBE3, #222327);
+  --gray-200: light-dark(#ECE7DE, #2A2B30);
+  --gray-250: light-dark(#E2DDD4, #333438);
+  --gray-300: light-dark(#D6D0C5, #3E4046);
+  --gray-350: light-dark(#C4BEB3, #4B4D54);
+  --gray-400: light-dark(#ABA499, #5C5E66);
+  --gray-450: light-dark(#948E85, #6E7078);
+  --gray-500: light-dark(#807A72, #8A867E);
+  --gray-550: light-dark(#6B665E, #9C9890);
+  --gray-600: light-dark(#5A554E, #A8A49C);
+  --gray-700: light-dark(#3C3934, #C6C2BA);
+  --gray-750: light-dark(#2D2A26, #D8D4CC);
+  --gray-800: light-dark(#26231F, #E5E1DA);
+  --gray-900: light-dark(#22201C, #ECE9E3);
+  --gray-950: light-dark(#1A1815, #F2EFE9);
+
+  /* ============ 描边 / 圆角 / 间距 / 字体 / 版式（与主题无关的结构令牌） ============ */
   --bw-hair: 0.5px;
   --bw-sm: 1px;
   --bw-md: 1.5px;
   --bw-lg: 2px;
 
-  /* —— 圆角 —— */
   --br-2: 2px;
   --br-4: 4px;
   --br-6: 6px;
@@ -89,19 +220,11 @@
   --br-32: 32px;
   --br-pill: 999px;
 
-  /* —— 阴影（极轻）—— */
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.10);
-  --shadow-lift: 0 6px 24px rgba(20, 20, 19, 0.08);
-
-  /* —— 间距 —— */
   --gap-xs: 1rem;
   --gap-sm: 1.5rem;
   --gap-md: 2rem;
   --gap-lg: 3rem;
 
-  /* —— 版式宽度（行宽控制）—— */
   --text-w-narrow: 20ch;
   --text-w-headline: 30ch;
   --text-w-title: 45ch;
@@ -109,7 +232,6 @@
   --text-w-wide: 70ch;
   --text-w-prose: 80ch;
 
-  /* —— 字体（开源替代）—— */
   --font-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", Georgia, serif;
   --font-sans: "Inter", "Noto Sans SC", -apple-system, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -121,7 +243,6 @@
   --fw-semibold: 600;
   --fw-bold: 700;
 
-  /* —— 字号（流式）—— */
   --fs-body: clamp(15px, 0.19vw + 14.3px, 17px);
   --fs-small: 0.8125rem;
   --fs-meta: 0.875rem;
@@ -130,121 +251,160 @@
   --fs-h2: clamp(1.75rem, 2.6vw, 2.375rem);
   --fs-h1: clamp(2.5rem, 5.2vw, 4.25rem);
 
-  /* —— 调色板透明底（徽章/筛选/状态底色统一来源，深色随主题校正）—— */
-  --tint-clay-bg: rgba(217, 119, 87, 0.12);
-  --tint-clay-bd: rgba(217, 119, 87, 0.30);
-  --tint-mineral-bg: rgba(102, 153, 135, 0.14);
-  --tint-mineral-bd: rgba(102, 153, 135, 0.30);
-  --tint-sky-bg: rgba(106, 155, 204, 0.13);
-  --tint-sky-bd: rgba(106, 155, 204, 0.28);
-  --tint-plum-bg: rgba(130, 125, 189, 0.13);
-  --tint-plum-bd: rgba(130, 125, 189, 0.28);
-  --tint-error-bg: rgba(191, 77, 67, 0.10);
-  --tint-error-bd: rgba(191, 77, 67, 0.35);
-  --tint-peach-bg: rgba(217, 119, 87, 0.10);
-  --tint-peach-bd: rgba(235, 201, 183, 0.70);
-  --ring-focus: rgba(217, 119, 87, 0.16);
-  --overlay-dim: rgba(32, 30, 28, 0.55);
-
-  /* —— 贡献热力图绿阶（暗面越亮贡献越多）—— */
-  --hm-0: transparent;
-  --hm-1: #9be9a8;
-  --hm-2: #40c463;
-  --hm-3: #30a14e;
-  --hm-4: #216e39;
-
-  /* —— 布局 —— */
   --page-max: 88rem;
-  --w-list-narrow: 72rem;  /* 阅读型列表内容列（文章列表等） */
-  --prose-max: 72rem;      /* 表单/编辑列唯一宽度来源（v8.0 加宽，编辑器左右拉长） */
-  --rail-w: 19rem;         /* 前台标准右侧上下文栏宽度（v13.0） */
-  --rail-w-detail: 18rem;  /* 详情页右侧粘性辅助栏宽度（v13.0） */
-  --pad-y-page: clamp(1.75rem, 3.8vw, 3rem); /* 页面顶部节奏（取消常驻顶栏后直接自视口顶部起笔） */
-  --pad-b-page: 5rem;                         /* 页面底部节奏（预留悬浮球与页脚安全距） */
-  --ease: cubic-bezier(0.33, 1, 0.68, 1);
-  --t-fast: 150ms;
-  --t-med: 220ms;
+  --w-list-narrow: 72rem;
+  --prose-max: 72rem;
+  --rail-w: 19rem;
+  --rail-w-detail: 18rem;
+  --pad-y-page: clamp(1.75rem, 3.8vw, 3rem);
+  --pad-b-page: 5rem;
 
-  /* —— 响应式断点（媒体查询不能引用变量，此处仅登记约定，全站只用这三档）——
-     1080px 布局折叠（hero/layout/feeds 单栏）；
-     820px  导航折叠、后台侧栏转顶排、profile/编辑器分栏竖排；
-     480px  表单与筛选条收窄。 */
+  --ease: ease-out;
+  --ease-spring: cubic-bezier(0.33, 1, 0.68, 1);
+  --t-fast: 150ms;
+  --t-theme: 180ms;
+  --t-med: 220ms;
 }
 
-/* ============ 深色模式（data-theme 由 utils/theme.ts 设置，默认跟随系统） ============
-   只重映射灰阶与强调色：语义别名（bg/ink/border）经 var() 晚绑定自动跟随。
-   暗面灰阶：低号=深色表面（000 raised → 100 sunken），高号=浅色文字（500 faint → 950 ink）。 */
-[data-theme='dark'] {
+/* 显式主题锁定：驱动 light-dark() 与浏览器原生滚动条 / 表单控件同步切换 */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
   color-scheme: dark;
 
-  --gray-000: #2c2b28;
-  --gray-050: #232220;
-  --gray-100: #1b1a18;
-  --gray-150: #21201e;
-  --gray-200: #353430;
-  --gray-250: #3d3c38;
-  --gray-300: #474642;
-  --gray-350: #565550;
-  --gray-400: #676662;
-  --gray-450: #7b7a75;
-  --gray-500: #94928c;
-  --gray-550: #a6a49e;
-  --gray-600: #b6b4ae;
-  --gray-700: #c7c5bf;
-  --gray-750: #d4d2cc;
-  --gray-800: #e0ded8;
-  --gray-900: #eceae4;
-  --gray-950: #faf9f5;
+  /* 深色显式回退（确保不支持 light-dark() 的环境与严格选择器同样一致） */
+  --bg: #17181A;
+  --surface: #1F2023;
+  --surface-hover: #26272B;
+  --surface-elevated: #26272B;
+  --surface-subtle: #191A1D;
+  --modal-bg: #1C1D20;
+  --input-bg: #26272B;
+  --input-border: #3D3E44;
+  --border: #333438;
+  --border-strong: #44454A;
+  --border-dashed: #44454A;
 
-  --clay: #e0825f;
-  --clay-hover: #ea9273;
-  --clay-dark: #e08a6c;
-  --clay-soft: #5a4438;
-  --cactus: #7fa89b;
-  --mineral: #7fb8a4;
-  --heather: #8f8db3;
-  --plum: #a49fd8;
-  --sky: #86b0dd;
-  --error: #e0655a;
-  --ok: #6aa5f0;
+  --text-primary: #F2EFE9;
+  --text-muted: #A8A49C;
+  --text-faint: #77736B;
 
-  /* 深色下 tint 提高不透明度补偿对比度 */
-  --tint-clay-bg: rgba(224, 130, 95, 0.16);
-  --tint-clay-bd: rgba(224, 130, 95, 0.38);
-  --tint-mineral-bg: rgba(127, 184, 164, 0.16);
-  --tint-mineral-bd: rgba(127, 184, 164, 0.36);
-  --tint-sky-bg: rgba(134, 176, 221, 0.16);
-  --tint-sky-bd: rgba(134, 176, 221, 0.34);
-  --tint-plum-bg: rgba(164, 159, 216, 0.16);
-  --tint-plum-bd: rgba(164, 159, 216, 0.34);
-  --tint-error-bg: rgba(224, 101, 90, 0.14);
-  --tint-error-bd: rgba(224, 101, 90, 0.40);
+  --accent: #E8896B;
+  --accent-hover: #F09B7E;
+  --accent-strong: #F09B7E;
+  --accent-soft: #3A2420;
+  --accent-soft-border: #5C3730;
 
-  /* 热力图暗面绿阶：越亮贡献越多 */
-  --hm-1: #0e4429;
-  --hm-2: #006d32;
-  --hm-3: #26a641;
-  --hm-4: #39d353;
+  --gold-logo: #EAB566;
 
-  /* 暗带：hero/footer 略深于页面，不翻白断层 */
-  --bg-band: var(--gray-100);
-  --ink-band: var(--gray-950);
-  --ink-band-muted: var(--gray-500);
-  --band-accent: var(--clay-dark);
-  --band-line: rgba(227, 218, 204, 0.12);
+  --role-admin-bg: #3A2420;
+  --role-admin-fg: #F09B7E;
+  --role-wheel-bg: #36241F;
+  --role-wheel-fg: #F0A688;
+  --role-alumni-bg: #1A2F29;
+  --role-alumni-fg: #7ECBA9;
+  --role-member-bg: #1B2835;
+  --role-member-fg: #8DC0EB;
+  --role-visitor-bg: #292A2F;
+  --role-visitor-fg: #A8A49C;
 
-  /* 主题适配专用 */
-  --link-hover: var(--clay);
-  --selection-bg: rgba(224, 130, 95, 0.35);
-  --error-hover: #c24f44;
-  --ring-focus: rgba(224, 130, 95, 0.32);
+  --success: #6DC19E;
+  --success-bg: #1A2E28;
+  --success-bd: #2E5246;
 
-  /* 深色下阴影加深，恢复卡片/浮层层次 */
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 24px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 6px 22px rgba(0, 0, 0, 0.55);
-  --shadow-lift: 0 8px 32px rgba(0, 0, 0, 0.55);
+  --warning: #E6A75C;
+  --warning-bg: #312416;
+  --warning-bd: #593F23;
 
-  /* 描边在深色底上略提对比 */
-  --line-warm: rgba(227, 218, 204, 0.22);
+  --error: #EC7A72;
+  --error-hover: #D9645B;
+  --error-bg: #351E1E;
+  --error-bd: #5F3232;
+
+  --info: #84B4E0;
+  --info-bg: #1C2835;
+  --info-bd: #2F455C;
+
+  --plum: #ABA3DF;
+  --plum-bg: #252238;
+  --plum-bd: #403B5E;
+
+  --cactus: #25403A;
+  --heather: #2E2B42;
+  --peach: #3D2923;
+
+  --badge-soon-bg: #28292D;
+  --badge-soon-fg: #B8A88E;
+  --badge-soon-bd: #3E3D3A;
+
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.56);
+  --shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.48);
+
+  --overlay-dim: rgba(10, 11, 13, 0.66);
+  --ring-focus: rgba(232, 137, 107, 0.42);
+  --selection-bg: rgba(232, 137, 107, 0.32);
+  --toggle-knob: #F2EFE9;
+  --scrollbar-thumb: #3E4046;
+  --scrollbar-thumb-hover: #54565E;
+
+  --chat-user-bg: #3A2420;
+  --chat-user-fg: #F2EFE9;
+  --chat-user-bd: #5C3730;
+
+  --avatar-default-bg: #2A2B30;
+  --avatar-default-fg: #D4D0C8;
+  --avatar-clay-bg: #3A2420;
+  --avatar-clay-fg: #F09B7E;
+  --avatar-cactus-bg: #1D342E;
+  --avatar-cactus-fg: #82CEB0;
+  --avatar-sky-bg: #1E2E3F;
+  --avatar-sky-fg: #91C3EC;
+  --avatar-plum-bg: #2B2740;
+  --avatar-plum-fg: #BDB6E8;
+
+  --hm-0: #232428;
+  --hm-1: #163E2C;
+  --hm-2: #1D5E40;
+  --hm-3: #2E8B5B;
+  --hm-4: #4CC383;
+
+  --bg-band: #121315;
+  --ink-band: #F2EFE9;
+  --ink-band-muted: #98948C;
+  --band-accent: #F09B7E;
+  --band-line: rgba(242, 239, 233, 0.10);
+  --band-fill: rgba(242, 239, 233, 0.04);
+  --band-border: rgba(242, 239, 233, 0.12);
+  --band-glow: rgba(232, 137, 107, 0.22);
+  --band-hover: rgba(232, 137, 107, 0.12);
+
+  --bg-inverse: #F2EFE9;
+  --ink-inverse: #17181A;
+  --tint-peach-bg: #3A2420;
+  --tint-peach-bd: #5C3730;
+
+  --gray-000: #1F2023;
+  --gray-050: #17181A;
+  --gray-100: #191A1D;
+  --gray-150: #222327;
+  --gray-200: #2A2B30;
+  --gray-250: #333438;
+  --gray-300: #3E4046;
+  --gray-350: #4B4D54;
+  --gray-400: #5C5E66;
+  --gray-450: #6E7078;
+  --gray-500: #8A867E;
+  --gray-550: #9C9890;
+  --gray-600: #A8A49C;
+  --gray-700: #C6C2BA;
+  --gray-750: #D8D4CC;
+  --gray-800: #E5E1DA;
+  --gray-900: #ECE9E3;
+  --gray-950: #F2EFE9;
 }

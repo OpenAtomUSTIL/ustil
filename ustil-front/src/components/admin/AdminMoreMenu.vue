@@ -118,13 +118,19 @@ onBeforeUnmount(() => {
   z-index: 60;
   min-width: 8.5rem;
   padding: 0.3rem;
-  background: var(--bg-raised);
+  background: var(--modal-bg);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-8);
   box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
+}
+
+:root[data-theme='dark'] .more-pop {
+  border-color: var(--border-strong);
 }
 
 .more-item {

@@ -128,12 +128,12 @@ img.ac-img {
 .auth-captcha input {
   width: 100%;
   padding: 0.72rem 0.95rem;
-  border: var(--bw-sm) solid var(--border-strong);
+  border: var(--bw-sm) solid var(--input-border);
   border-radius: var(--br-12);
-  background: var(--bg-raised);
+  background: var(--input-bg);
   font: inherit;
-  color: var(--ink);
-  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+  color: var(--text-primary);
+  transition: border-color var(--t-theme) var(--ease), box-shadow var(--t-theme) var(--ease);
 }
 
 .auth-captcha input:focus {

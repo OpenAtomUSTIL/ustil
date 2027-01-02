@@ -83,7 +83,7 @@ onMounted(() => {
               </RouterLink>
             </div>
 
-            <!-- 第 4 组：知识与 AI（v13.0） -->
+            <!-- 第 4 组：知识与 AI -->
             <div class="nav-group">
               <div class="nav-group-label">知识与 AI <span class="nav-stage-tag">v13.0</span></div>
               <RouterLink class="admin-nav-link" :to="{ name: 'admin-rag' }" @click="mobileMenuOpen = false">
@@ -180,11 +180,12 @@ onMounted(() => {
 }
 
 .nav-stage-tag {
-  font-size: 0.65rem;
-  padding: 0.05rem 0.35rem;
+  font-size: 0.66rem;
+  padding: 0.06rem 0.4rem;
   border-radius: var(--br-pill);
-  background: var(--tint-clay-bg);
-  color: var(--clay-dark);
+  background: var(--badge-soon-bg);
+  color: var(--badge-soon-fg);
+  border: 1px solid var(--badge-soon-bd);
 }
 
 .admin-nav-link {
@@ -194,13 +195,13 @@ onMounted(() => {
   width: 100%;
   padding: 0.48rem 0.6rem;
   border-radius: var(--br-8);
-  color: var(--ink-muted);
+  color: var(--text-muted);
   font-size: var(--fs-meta);
   font-weight: var(--fw-medium);
   border: var(--bw-sm) solid transparent;
   text-align: left;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
-    border-color var(--t-fast) var(--ease);
+  transition: background-color var(--t-theme) var(--ease), color var(--t-theme) var(--ease),
+    border-color var(--t-theme) var(--ease);
 }
 
 .admin-nav-link .nav-ic {
@@ -211,8 +212,8 @@ onMounted(() => {
   height: 1.3rem;
   flex: none;
   border-radius: var(--br-6);
-  background: var(--gray-150);
-  color: var(--ink-muted);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
   font-size: 0.76rem;
   line-height: 1;
 }
@@ -226,19 +227,20 @@ onMounted(() => {
 }
 
 .admin-nav-link:hover {
-  background: var(--gray-150);
-  color: var(--ink);
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .admin-nav-link.router-link-active {
-  background: var(--ink);
-  color: var(--ink-inverse);
-  border-color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  font-weight: var(--fw-semibold);
 }
 
 .admin-nav-link.router-link-active .nav-ic {
-  background: color-mix(in srgb, var(--ink-inverse) 16%, transparent);
-  color: var(--ink-inverse);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent-strong);
 }
 
 .admin-nav-link.is-placeholder {
@@ -247,12 +249,12 @@ onMounted(() => {
 
 .admin-nav-link.is-placeholder:hover {
   opacity: 1;
-  background: var(--bg-sunken);
+  background: var(--surface-hover);
 }
 
 .nav-stage-hint {
   font-size: 0.68rem;
-  color: var(--ink-faint);
+  color: var(--text-faint);
 }
 
 .nav-badge {
@@ -263,16 +265,16 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border-radius: var(--br-pill);
-  background: var(--gray-200);
-  color: var(--ink-muted);
+  background: var(--surface-hover);
+  color: var(--text-muted);
   font-size: 0.68rem;
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 
 .nav-badge--clay {
-  background: var(--clay);
-  color: var(--gray-000);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .admin-role-note {

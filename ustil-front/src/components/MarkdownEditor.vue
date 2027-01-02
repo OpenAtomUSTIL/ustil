@@ -56,26 +56,28 @@ function onRootClick(event: MouseEvent): void {
 const theme = EditorView.theme({
   '&': {
     fontSize: 'var(--fs-body)',
-    color: 'var(--ink)',
+    color: 'var(--text-primary)',
+    backgroundColor: 'var(--input-bg)',
     lineHeight: '1.8',
   },
   '&.cm-focused': {
     outline: 'none',
-    boxShadow: 'inset 0 0 0 2px var(--accent-interactive)',
+    boxShadow: 'inset 0 0 0 2px var(--accent)',
   },
   '.cm-content': {
     fontFamily: 'var(--font-mono)',
     padding: '0.75rem 1rem',
+    caretColor: 'var(--text-primary)',
   },
   '.cm-scroller': { maxHeight: '65vh' },
-  '.cm-cursor': { borderLeftColor: 'var(--ink)' },
+  '.cm-cursor': { borderLeftColor: 'var(--text-primary)' },
   '.cm-selectionBackground': { backgroundColor: 'var(--selection-bg)' },
   // 覆盖 base 主题的聚焦态选中色（&.cm-focused … 选择器特异性更高，须精确匹配）
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
     backgroundColor: 'var(--selection-bg)',
   },
   // base 主题占位符固定 #888，改用令牌适配深浅色
-  '.cm-placeholder': { color: 'var(--ink-faint)' },
+  '.cm-placeholder': { color: 'var(--text-faint)' },
 })
 
 /* base 主题的 &dark/&light 规则跟随 darkTheme facet，
@@ -329,9 +331,9 @@ onBeforeUnmount(() => {
   gap: 0.35rem;
   flex-wrap: nowrap;
   overflow-x: auto;
-  background: var(--gray-050);
+  background: var(--surface-subtle);
   padding: 0.45rem 0.65rem;
-  border-bottom: var(--bw-hair) solid var(--gray-150);
+  border-bottom: var(--bw-hair) solid var(--border);
   margin-bottom: 0;
 }
 
@@ -339,7 +341,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 2px;
   flex-shrink: 0;
-  background: var(--gray-150);
+  background: var(--surface-hover);
   padding: 3px;
   border-radius: var(--br-8);
 }
@@ -372,7 +374,7 @@ onBeforeUnmount(() => {
   gap: 2px;
   margin-left: auto;
   flex-shrink: 0;
-  background: var(--gray-150);
+  background: var(--surface-hover);
   padding: 3px;
   border-radius: var(--br-8);
 }
@@ -390,8 +392,8 @@ onBeforeUnmount(() => {
 
 .md-mode.active {
   background: var(--accent);
-  color: var(--gray-000);
-  box-shadow: 0 1px 2px var(--tint-clay-bd);
+  color: var(--on-accent);
+  box-shadow: 0 1px 2px var(--ring-focus);
 }
 
 .md-sync {
@@ -414,7 +416,7 @@ onBeforeUnmount(() => {
 }
 
 .md-panes.mode-split .md-edit {
-  border-right: var(--bw-hair) solid var(--gray-150);
+  border-right: var(--bw-hair) solid var(--border);
 }
 
 .md-pane {

@@ -16,7 +16,7 @@ import {
   checkTags,
 } from './limits'
 
-export type SettingsTabKey = 'profile' | 'account' | 'notifications' | 'ai'
+export type SettingsTabKey = 'profile' | 'account' | 'notifications' | 'appearance' | 'ai'
 
 export interface SettingsTabDef {
   key: SettingsTabKey
@@ -32,6 +32,7 @@ export function getVisibleSettingsTabs(role: Role | null): SettingsTabDef[] {
     { key: 'profile', label: '个人资料与主页', description: '昵称、头像、社交链接、README 与置顶', visible: true },
     { key: 'account', label: '账号与安全', description: '修改密码、绑定邮箱手机、邀请码转正', visible: true },
     { key: 'notifications', label: '通知偏好', description: '通知邮件开关与提醒设置', visible: true },
+    { key: 'appearance', label: '外观与主题', description: '浅色 / 深色 / 跟随系统双模式切换', visible: true },
     { key: 'ai', label: 'AI 助手', description: '通用限额 API 与个人模型 BYOK 配置', visible: canUseAi },
   ]
   return all.filter((tab) => tab.visible)

@@ -27,10 +27,12 @@ defineProps<{
 
 <style scoped>
 .rail-card {
-  background: var(--bg-raised);
+  background: var(--surface);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-16);
   padding: 1.1rem 1.15rem;
+  box-shadow: var(--shadow-sm);
+  transition: background-color var(--t-theme) var(--ease), border-color var(--t-theme) var(--ease);
 }
 
 .rail-card-head {
@@ -45,14 +47,18 @@ defineProps<{
   font-family: var(--font-sans);
   font-size: var(--fs-meta);
   font-weight: var(--fw-semibold);
-  letter-spacing: 0.02em;
-  color: var(--ink);
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
 }
 
 .rail-card-action {
   font-size: var(--fs-small);
-  color: var(--clay-dark);
-  font-weight: var(--fw-medium);
+  color: var(--accent-strong);
+  font-weight: var(--fw-semibold);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  transition: color var(--t-fast) var(--ease);
 }
 
 .rail-card-action:hover {
@@ -62,6 +68,6 @@ defineProps<{
 
 .rail-card-body {
   font-size: var(--fs-meta);
-  color: var(--ink-muted);
+  color: var(--text-muted);
 }
 </style>

@@ -9,18 +9,20 @@ import {
 } from '../settings-validation'
 
 describe('settings-validation', () => {
-  it('VISITOR 隐藏 AI 助手 Tab，MEMBER 及以上可见 AI 助手 Tab', () => {
+  it('VISITOR 隐藏 AI 助手 Tab，全角色均可见外观与主题 Tab，MEMBER 及以上可见 AI 助手 Tab', () => {
     const visitorTabs = getVisibleSettingsTabs('VISITOR').map((t) => t.key)
-    expect(visitorTabs).toEqual(['profile', 'account', 'notifications'])
+    expect(visitorTabs).toEqual(['profile', 'account', 'notifications', 'appearance'])
     expect(visitorTabs).not.toContain('ai')
 
     expect(resolveSettingsTab('ai', 'VISITOR')).toBe('profile')
+    expect(resolveSettingsTab('appearance', 'VISITOR')).toBe('appearance')
     expect(resolveSettingsTab('account', 'VISITOR')).toBe('account')
 
     for (const role of ['MEMBER', 'ALUMNI', 'WHEEL', 'ADMIN'] as const) {
       const tabs = getVisibleSettingsTabs(role).map((t) => t.key)
-      expect(tabs).toEqual(['profile', 'account', 'notifications', 'ai'])
+      expect(tabs).toEqual(['profile', 'account', 'notifications', 'appearance', 'ai'])
       expect(resolveSettingsTab('ai', role)).toBe('ai')
+      expect(resolveSettingsTab('appearance', role)).toBe('appearance')
     }
   })
 
@@ -77,7 +79,7 @@ describe('settings-validation', () => {
     })).toContain('至少两类')
 
     expect(validatePasswordChange({
-      currentPassword: 'oldpass',
+      currentPassword: 'Abcd1234',
       newPassword: 'Abcd1234',
       newPasswordConfirm: 'Abcd1234',
       emailCode: '123456',

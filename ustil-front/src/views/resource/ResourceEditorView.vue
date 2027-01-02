@@ -223,6 +223,8 @@ function cancel(): void {
 }
 
 .review-notice.rejected {
-  border-color: var(--danger, #c0392b);
+  border-color: var(--error-bd);
+  background: var(--error-bg);
+  color: var(--error);
 }
 </style>

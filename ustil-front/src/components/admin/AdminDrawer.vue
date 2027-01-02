@@ -52,6 +52,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   inset: 0;
   z-index: 80;
   background: var(--overlay-dim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   justify-content: flex-end;
 }
@@ -59,13 +61,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .admin-drawer {
   width: min(100%, 32rem);
   height: 100dvh;
-  background: var(--bg-raised);
-  color: var(--ink);
+  background: var(--modal-bg);
+  color: var(--text-primary);
   border-left: var(--bw-sm) solid var(--border);
-  box-shadow: var(--shadow-lift);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   display: flex;
   flex-direction: column;
-  animation: ad-slide-in 200ms var(--ease);
+  animation: ad-slide-in 200ms var(--ease-spring);
+}
+
+:root[data-theme='dark'] .admin-drawer {
+  border-left-color: var(--border-strong);
 }
 
 .admin-drawer.is-wide {

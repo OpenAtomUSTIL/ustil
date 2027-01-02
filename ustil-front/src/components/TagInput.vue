@@ -117,11 +117,11 @@ function remove(tag: string): void {
 .tag-input input {
   width: 100%;
   padding: 0.72rem 0.95rem;
-  border: var(--bw-sm) solid var(--border-strong);
+  border: var(--bw-sm) solid var(--input-border);
   border-radius: var(--br-12);
-  background: var(--bg-raised);
+  background: var(--input-bg);
   font: inherit;
-  color: var(--ink);
+  color: var(--text-primary);
 }
 
 .tag-input input:focus {

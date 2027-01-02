@@ -649,8 +649,8 @@ onMounted(() => {
   font-size: 0.72rem;
   padding: 0.05rem 0.42rem;
   border-radius: 999px;
-  background: var(--clay);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-variant-numeric: tabular-nums;
 }
 
@@ -712,10 +712,10 @@ onMounted(() => {
   margin-top: 0.55rem;
   padding: 0.5rem 0.75rem;
   border-radius: var(--br-8);
-  background: var(--bg-sunken);
-  border: var(--bw-sm) solid var(--border);
+  background: var(--error-bg);
+  border: var(--bw-sm) solid var(--error-bd);
   font-size: var(--fs-small);
-  color: var(--danger, #c0392b);
+  color: var(--error);
 }
 
 .go-link {

@@ -45,7 +45,7 @@ function trigger(prompt: string): void {
       </span>
       <div class="ai-qc-title-wrap">
         <h2 class="ai-qc-title">{{ title }}</h2>
-        <span class="badge badge-clay ai-qc-stage">v13.0</span>
+        <span class="badge badge-soon ai-qc-stage">知识库联动</span>
       </div>
     </header>
 
@@ -76,13 +76,15 @@ function trigger(prompt: string): void {
 
 <style scoped>
 .ai-quick-card {
-  background: var(--bg-raised);
-  border: var(--bw-sm) solid var(--tint-clay-bd);
+  background: var(--surface);
+  border: var(--bw-sm) solid var(--accent-soft-border);
   border-radius: var(--br-16);
   padding: 1.1rem 1.15rem;
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.72rem;
+  transition: background-color var(--t-theme) var(--ease), border-color var(--t-theme) var(--ease);
 }
 
 .ai-qc-head {
@@ -95,11 +97,12 @@ function trigger(prompt: string): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.85rem;
-  height: 1.85rem;
+  width: 1.9rem;
+  height: 1.9rem;
   border-radius: var(--br-8);
-  background: var(--tint-clay-bg);
-  color: var(--clay-dark);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border: var(--bw-sm) solid var(--accent-soft-border);
   flex: none;
 }
 
@@ -113,47 +116,49 @@ function trigger(prompt: string): void {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .ai-qc-title {
   font-family: var(--font-sans);
   font-size: var(--fs-meta);
   font-weight: var(--fw-semibold);
-  color: var(--ink);
+  color: var(--text-primary);
 }
 
 .ai-qc-stage {
-  font-size: 0.65rem;
-  padding: 0.08rem 0.42rem;
+  font-size: 0.68rem;
+  padding: 0.08rem 0.45rem;
 }
 
 .ai-qc-desc {
   font-size: var(--fs-small);
-  color: var(--ink-muted);
-  line-height: 1.55;
+  color: var(--text-muted);
+  line-height: 1.6;
 }
 
 .ai-qc-chips {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.42rem;
 }
 
 .ai-qc-chip {
   text-align: left;
-  padding: 0.45rem 0.7rem;
+  padding: 0.5rem 0.72rem;
   border-radius: var(--br-8);
   border: var(--bw-sm) solid var(--border);
-  background: var(--bg-sunken);
-  color: var(--ink-muted);
+  background: var(--input-bg);
+  color: var(--text-primary);
   font-size: var(--fs-small);
-  line-height: 1.4;
-  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+  line-height: 1.45;
+  transition: background-color var(--t-theme) var(--ease), border-color var(--t-theme) var(--ease), color var(--t-theme) var(--ease);
 }
 
 .ai-qc-chip:hover {
-  border-color: var(--clay);
-  color: var(--ink);
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .ai-qc-btn {

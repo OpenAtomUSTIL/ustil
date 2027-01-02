@@ -27,6 +27,7 @@ import {
   validateUsernameHandle,
   type SettingsTabKey,
 } from '@/utils/settings-validation'
+import { resolvedTheme, themeMode } from '@/utils/theme'
 import AppAvatar from '@/components/AppAvatar.vue'
 import AuthCaptcha from '@/components/AuthCaptcha.vue'
 import EmailVerification from '@/components/EmailVerification.vue'
@@ -37,6 +38,7 @@ import LoadingState from '@/components/LoadingState.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import TagInput from '@/components/TagInput.vue'
+import ThemeModeSwitch from '@/components/ThemeModeSwitch.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -906,6 +908,47 @@ onMounted(load)
           </div>
         </section>
 
+        <!-- Tab 4：外观与主题（独立设计的暖米白浅色 / 炭黑深色双套色板） -->
+        <section v-else-if="activeTab === 'appearance'" class="panel-card">
+          <h2>外观与主题</h2>
+          <p class="panel-lead">
+            浅色与深色均独立调校色板，支持跟随系统（<code>prefers-color-scheme</code>）或手动锁定，切换即时生效并自动保存至本地。
+          </p>
+
+          <div class="setting-block">
+            <h3>主题模式</h3>
+            <p class="hint">
+              当前偏好：{{ themeMode === 'system' ? '跟随系统' : themeMode === 'dark' ? '深色模式' : '浅色模式' }}
+              （实际生效：{{ resolvedTheme === 'dark' ? '深色模式' : '浅色模式' }}）
+            </p>
+            <ThemeModeSwitch variant="cards" />
+          </div>
+
+          <div class="setting-block">
+            <h3>双套色板预览</h3>
+            <div class="palette-grid">
+              <div class="palette-card">
+                <div class="palette-title">浅色模式 · 暖米白</div>
+                <div class="swatch-row">
+                  <span class="swatch-chip"><i style="background: #F6F4EF; border: 1px solid #E2DDD4" />背景 #F6F4EF</span>
+                  <span class="swatch-chip"><i style="background: #FFFFFF; border: 1px solid #E2DDD4" />卡片 #FFFFFF</span>
+                  <span class="swatch-chip"><i style="background: #D97758" />主色 #D97758</span>
+                  <span class="swatch-chip"><i style="background: #FBE9E2; border: 1px solid #F0CFC4" />浅橙 #FBE9E2</span>
+                </div>
+              </div>
+              <div class="palette-card">
+                <div class="palette-title">深色模式 · 炭黑</div>
+                <div class="swatch-row">
+                  <span class="swatch-chip"><i style="background: #17181A; border: 1px solid #333438" />背景 #17181A</span>
+                  <span class="swatch-chip"><i style="background: #1F2023; border: 1px solid #333438" />卡片 #1F2023</span>
+                  <span class="swatch-chip"><i style="background: #E8896B" />主色 #E8896B</span>
+                  <span class="swatch-chip"><i style="background: #3A2420; border: 1px solid #5C3730" />暗橙 #3A2420</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- Tab 4：AI 助手设置（仅 MEMBER+ 可见，VISITOR 完全隐藏） -->
         <section v-else-if="activeTab === 'ai' && auth.canUseAi" class="panel-card">
           <div class="ai-panel-head">
@@ -1233,10 +1276,59 @@ onMounted(load)
 
 .pin-add select {
   padding: 0.45rem 0.65rem;
-  border: var(--bw-sm) solid var(--border-strong);
+  border: var(--bw-sm) solid var(--input-border);
   border-radius: var(--br-8);
-  background: var(--bg-raised);
+  background: var(--input-bg);
+  color: var(--text-primary);
   font-size: var(--fs-meta);
+}
+
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.palette-card {
+  padding: 0.9rem 1rem;
+  border-radius: var(--br-12);
+  border: var(--bw-sm) solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.palette-title {
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semibold);
+  color: var(--text-primary);
+}
+
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.swatch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: var(--br-pill);
+  background: var(--surface);
+  border: var(--bw-sm) solid var(--border);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.swatch-chip i {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  flex: none;
 }
 
 .security-group {
@@ -1293,7 +1385,8 @@ onMounted(load)
   width: 1.15rem;
   height: 1.15rem;
   border-radius: 50%;
-  background: var(--gray-000);
+  background: var(--toggle-knob);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform var(--t-fast) var(--ease);
 }
 
