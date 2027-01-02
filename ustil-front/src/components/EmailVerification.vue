@@ -88,16 +88,63 @@ async function send(): Promise<void> {
 </template>
 
 <style scoped>
-.email-verification { min-width: 0; display: grid; gap: 1rem; container-type: inline-size; }
-.email-challenge { padding-block-end: 1rem; border-bottom: 1px solid var(--border); }
-.email-code-row { display: flex; gap: 0.65rem; align-items: stretch; }
-.email-code-row input { flex: 1 1 8rem; width: 0; min-width: 0; letter-spacing: 0.1em; }
-.email-code-row .btn { flex: 0 0 auto; }
-.verification-status { margin-top: 0.6rem; font-size: var(--fs-small); color: var(--ink-muted); overflow-wrap: anywhere; }
-.verification-status strong { font-weight: var(--fw-semibold); }
+.email-verification {
+  min-width: 0;
+  display: grid;
+  gap: 0.9rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--br-12);
+  border: var(--bw-sm) solid var(--border);
+  background: var(--surface-subtle);
+  container-type: inline-size;
+}
+
+.email-challenge {
+  padding-bottom: 0.85rem;
+  border-bottom: var(--bw-sm) solid var(--border);
+}
+
+.email-code-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+
+.email-code-row input {
+  flex: 1 1 8rem;
+  width: 0;
+  min-width: 0;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.email-code-row .btn {
+  flex: 0 0 auto;
+}
+
+.verification-status {
+  margin-top: 0.55rem;
+  font-size: var(--fs-small);
+  color: var(--success);
+  overflow-wrap: anywhere;
+}
+
+.verification-status strong {
+  font-weight: var(--fw-semibold);
+}
+
 @container (max-width: 18rem) {
-  .email-code-row { flex-direction: column; }
-  .email-code-row input { width: 100%; flex-basis: auto; }
-  .email-code-row .btn { width: 100%; }
+  .email-code-row {
+    flex-direction: column;
+  }
+
+  .email-code-row input {
+    width: 100%;
+    flex-basis: auto;
+  }
+
+  .email-code-row .btn {
+    width: 100%;
+  }
 }
 </style>
