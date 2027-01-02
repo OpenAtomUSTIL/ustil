@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CurrentAuthUser } from '../../common/decorators/current-user.decorator';
 import { Page } from '../../common/dto/page';
@@ -9,7 +9,6 @@ import { computeContentHash } from './rag-chunker';
 import { RagRepository, RagSyncRecordRow } from './rag.repository';
 import { RagSourceLoaderService } from './rag-source-loader.service';
 import { ALL_RAG_SOURCE_TYPES, RAG_STORE, RagHealthView, RagStore } from './rag.types';
-import { Inject } from '@nestjs/common';
 
 export interface RagSyncRecordView {
   id: string;
@@ -130,17 +129,25 @@ export class RagSyncService {
       const tasks = await this.ragRepository.claimDueTasks(batchSize);
       for (const task of tasks) {
         processed += 1;
+        let knownTitle = '';
+        let knownSlug = '';
+        let knownVisibility: RagVisibility = task.visibility;
+        let existing: RagSyncRecordRow | null = null;
         try {
+          existing = await this.ragRepository.findRecordByDocKey(task.docKey);
+          knownTitle = existing?.title ?? '';
+          knownSlug = existing?.slug ?? '';
+          knownVisibility = existing?.visibility ?? task.visibility;
+
           if (task.action === 'DELETE') {
-            const existing = await this.ragRepository.findRecordByDocKey(task.docKey);
             await this.ragStore.removeDocument(task.docKey, existing?.externalDocId, task.visibility);
             await this.ragRepository.upsertRecord({
               docKey: task.docKey,
               sourceType: task.sourceType,
               sourceId: task.sourceId,
               visibility: task.visibility,
-              title: existing?.title ?? '',
-              slug: existing?.slug ?? '',
+              title: knownTitle,
+              slug: knownSlug,
               contentHash: null,
               externalDocId: null,
               chunkCount: 0,
@@ -155,16 +162,20 @@ export class RagSyncService {
 
           // UPSERT：先从 PG 读取实时状态；若已删除/隐藏/未发布，自动转为 DELETE 清理外部索引
           const live = await this.sourceLoader.loadLiveDocument(task.sourceType, task.sourceId);
+          if (live) {
+            knownTitle = live.title;
+            knownSlug = live.slug;
+            knownVisibility = live.input.visibility;
+          }
           if (!live) {
-            const existing = await this.ragRepository.findRecordByDocKey(task.docKey);
             await this.ragStore.removeDocument(task.docKey, existing?.externalDocId, task.visibility);
             await this.ragRepository.upsertRecord({
               docKey: task.docKey,
               sourceType: task.sourceType,
               sourceId: task.sourceId,
               visibility: task.visibility,
-              title: existing?.title ?? '',
-              slug: existing?.slug ?? '',
+              title: knownTitle,
+              slug: knownSlug,
               contentHash: null,
               externalDocId: null,
               chunkCount: 0,
@@ -178,9 +189,20 @@ export class RagSyncService {
           }
 
           const contentHash = computeContentHash(live.input.content);
-          const existing = await this.ragRepository.findRecordByDocKey(task.docKey);
-          // 幂等跳过：内容未变更且已 SYNCED，不重复调外部 API 消耗额度
+          // 幂等跳过：内容未变更且已 SYNCED，不重复调外部 API 消耗额度（顺手补齐可能缺失的标题/slug）
           if (existing && existing.syncStatus === 'SYNCED' && existing.contentHash === contentHash) {
+            if (!existing.title || !existing.slug) {
+              await this.ragRepository.upsertRecord({
+                docKey: task.docKey,
+                sourceType: live.sourceType,
+                sourceId: live.sourceId,
+                visibility: live.input.visibility,
+                title: live.title,
+                slug: live.slug,
+                syncStatus: 'SYNCED',
+                lastError: null,
+              });
+            }
             await this.ragRepository.deleteTask(task.id);
             succeeded += 1;
             continue;
@@ -228,15 +250,28 @@ export class RagSyncService {
           failed += 1;
           const msg = err instanceof Error ? err.message : '同步失败';
           this.logger.warn(`rag sync failed docKey=${task.docKey} attempt=${task.attempts + 1}: ${msg}`);
+          // 若异常发生在读取 live 文档之前，尽力补查真实标题与 slug，避免失败记录只剩裸 docKey
+          if (!knownTitle) {
+            try {
+              const fallbackLive = await this.sourceLoader.loadLiveDocument(task.sourceType, task.sourceId);
+              if (fallbackLive) {
+                knownTitle = fallbackLive.title;
+                knownSlug = fallbackLive.slug;
+                knownVisibility = fallbackLive.input.visibility;
+              }
+            } catch {
+              // 忽略补查异常，仍保留已有 title/slug
+            }
+          }
           const nextAttempts = task.attempts + 1;
           if (nextAttempts >= task.maxAttempts) {
             await this.ragRepository.upsertRecord({
               docKey: task.docKey,
               sourceType: task.sourceType,
               sourceId: task.sourceId,
-              visibility: task.visibility,
-              title: '',
-              slug: '',
+              visibility: knownVisibility,
+              title: knownTitle,
+              slug: knownSlug,
               syncStatus: 'FAILED',
               lastError: msg.slice(0, 500),
             });
@@ -249,9 +284,9 @@ export class RagSyncService {
               docKey: task.docKey,
               sourceType: task.sourceType,
               sourceId: task.sourceId,
-              visibility: task.visibility,
-              title: '',
-              slug: '',
+              visibility: knownVisibility,
+              title: knownTitle,
+              slug: knownSlug,
               syncStatus: 'FAILED',
               lastError: msg.slice(0, 500),
             });
@@ -264,19 +299,30 @@ export class RagSyncService {
     }
   }
 
-  /** 单条重试：重置同步状态并重新入队 */
+  /** 单条重试：补齐标题/slug、重置同步状态并重新入队 */
   async retryRecord(recordId: string, actor: CurrentAuthUser): Promise<RagSyncRecordView> {
     const record = await this.ragRepository.findRecordById(recordId);
     if (!record) {
       throw new NotFoundException('同步记录不存在');
     }
+    let title = record.title;
+    let slug = record.slug;
+    let visibility = record.visibility;
+    if (!title || !slug) {
+      const live = await this.sourceLoader.loadLiveDocument(record.sourceType, record.sourceId).catch(() => null);
+      if (live) {
+        title = title || live.title;
+        slug = slug || live.slug;
+        visibility = live.input.visibility;
+      }
+    }
     const updated = await this.ragRepository.upsertRecord({
       docKey: record.docKey,
       sourceType: record.sourceType,
       sourceId: record.sourceId,
-      visibility: record.visibility,
-      title: record.title,
-      slug: record.slug,
+      visibility,
+      title,
+      slug,
       contentHash: null,
       syncStatus: 'PENDING',
       lastError: null,
@@ -287,7 +333,9 @@ export class RagSyncService {
         sourceType: record.sourceType,
         sourceId: record.sourceId,
         action: 'UPSERT',
-        visibility: record.visibility,
+        visibility,
+        title,
+        slug,
       },
     ]);
     await this.auditLogService.record({
@@ -357,6 +405,8 @@ export class RagSyncService {
           sourceId: string;
           action: 'UPSERT';
           visibility: RagVisibility;
+          title: string;
+          slug: string;
         }> = [];
 
         for (const doc of liveDocs) {
@@ -374,6 +424,8 @@ export class RagSyncService {
             sourceId: doc.sourceId,
             action: 'UPSERT',
             visibility: doc.input.visibility,
+            title: doc.title,
+            slug: doc.slug,
           });
         }
 

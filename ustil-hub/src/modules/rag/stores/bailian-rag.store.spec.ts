@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { resolveBailianEndpoint } from '../../../config/configuration';
 import { BailianRagStore } from './bailian-rag.store';
 
 describe('BailianRagStore', () => {
@@ -9,24 +10,33 @@ describe('BailianRagStore', () => {
     jest.restoreAllMocks();
   });
 
-  function makeStore(overrides: Partial<{
-    dashscopeApiKey: string;
-    kbPublicId: string;
-    kbMemberId: string;
-    datasetPublicId: string;
-    datasetMemberId: string;
-  }> = {}) {
+  function makeStore(
+    overrides: Partial<{
+      dashscopeApiKey: string;
+      workspaceId: string;
+      endpoint: string;
+      kbPublicId: string;
+      kbMemberId: string;
+      datasetPublicId: string;
+      datasetMemberId: string;
+      categoryPublic: string;
+      categoryMember: string;
+      enableIndexJob: boolean;
+    }> = {},
+  ) {
+    const workspaceId = overrides.workspaceId ?? 'llm-testws123';
     const cfg = {
       driver: 'bailian' as const,
       dashscopeApiKey: overrides.dashscopeApiKey ?? 'sk-secret-test-key',
-      workspaceId: 'ws-123',
-      endpoint: 'https://dashscope.aliyuncs.com',
-      kbPublicId: overrides.kbPublicId ?? 'kb-pub-1',
-      kbMemberId: overrides.kbMemberId ?? 'kb-mem-2',
+      workspaceId,
+      endpoint: overrides.endpoint ?? resolveBailianEndpoint(undefined, workspaceId),
+      kbPublicId: overrides.kbPublicId ?? '279h2wwg6z',
+      kbMemberId: overrides.kbMemberId ?? 'msc7batuhz',
       datasetPublicId: overrides.datasetPublicId ?? '',
       datasetMemberId: overrides.datasetMemberId ?? '',
-      categoryPublic: 'default',
-      categoryMember: 'default',
+      categoryPublic: overrides.categoryPublic ?? '',
+      categoryMember: overrides.categoryMember ?? '',
+      enableIndexJob: overrides.enableIndexJob ?? false,
       searchTimeoutMs: 3000,
       syncBatchSize: 20,
     };
@@ -36,17 +46,36 @@ describe('BailianRagStore', () => {
     return new BailianRagStore(configService);
   }
 
-  it('双知识库物理隔离：仅允许 PUBLIC_ALL 时绝不请求成员知识库 kbMemberId', async () => {
+  it('resolveBailianEndpoint：配置了 workspaceId 且端点为旧默认值时自动派生 MaaS 专属域名', () => {
+    expect(resolveBailianEndpoint('https://dashscope.aliyuncs.com', 'llm-abc123')).toBe(
+      'https://llm-abc123.cn-beijing.maas.aliyuncs.com',
+    );
+    expect(resolveBailianEndpoint('', 'llm-abc123')).toBe(
+      'https://llm-abc123.cn-beijing.maas.aliyuncs.com',
+    );
+    expect(resolveBailianEndpoint('https://custom.cn-shanghai.maas.aliyuncs.com/', 'llm-abc123')).toBe(
+      'https://custom.cn-shanghai.maas.aliyuncs.com',
+    );
+    expect(resolveBailianEndpoint(undefined, '')).toBe('https://dashscope.aliyuncs.com');
+  });
+
+  it('双知识库物理隔离：仅允许 PUBLIC_ALL 时请求 /api/v1/indices/rag/index/retrieve 且绝不请求成员库', async () => {
+    const calledUrls: string[] = [];
     const calledBodies: Array<Record<string, unknown>> = [];
-    global.fetch = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    const calledHeaders: Array<Record<string, string>> = [];
+    global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calledUrls.push(String(url));
       calledBodies.push(JSON.parse(String(init?.body ?? '{}')));
+      calledHeaders.push((init?.headers ?? {}) as Record<string, string>);
       return new Response(
         JSON.stringify({
+          code: 'Success',
+          success: true,
           data: {
             nodes: [
               {
                 text: '# 文章标题\n- 来源标识：ARTICLE:01890a5d-ac96-7000-8000-000000000001\n- 站内路径：art-1\n正文内容',
-                score: 0.92,
+                rerank_score: 0.92,
               },
             ],
           },
@@ -61,24 +90,36 @@ describe('BailianRagStore', () => {
       topK: 5,
     });
 
+    expect(calledUrls).toEqual([
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/indices/rag/index/retrieve',
+    ]);
+    expect(calledHeaders[0]['X-DashScope-WorkSpace']).toBe('llm-testws123');
     expect(calledBodies).toHaveLength(1);
-    expect(calledBodies[0].knowledge_base_id).toBe('kb-pub-1');
+    expect(calledBodies[0]).toEqual({
+      index_id: '279h2wwg6z',
+      query: '社区公约',
+      rerank_top_n: 5,
+    });
     expect(hits).toHaveLength(1);
     expect(hits[0].sourceType).toBe('ARTICLE');
     expect(hits[0].sourceId).toBe('01890a5d-ac96-7000-8000-000000000001');
+    expect(hits[0].score).toBe(0.92);
   });
 
-  it('同时允许 PUBLIC_ALL 与 MEMBER_PLUS 时查询双库并按分排序', async () => {
+  it('同时允许 PUBLIC_ALL 与 MEMBER_PLUS 时查询双库并兼容从 doc_name 还原来源标识', async () => {
     global.fetch = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const req = JSON.parse(String(init?.body ?? '{}'));
-      if (req.knowledge_base_id === 'kb-mem-2') {
+      if (req.index_id === 'msc7batuhz') {
         return new Response(
           JSON.stringify({
+            code: 'Success',
+            success: true,
             data: {
               chunks: [
                 {
-                  text: '# 作业一\n- 来源标识：ASSIGNMENT:01890a5d-ac96-7000-8000-000000000002\n- 站内路径：hw-1\n实现词法分析器',
-                  score: 0.95,
+                  content: '实现词法分析器',
+                  rerank_score: 0.95,
+                  metadata: { doc_name: 'ASSIGNMENT_01890a5d-ac96-7000-8000-000000000002.md' },
                 },
               ],
             },
@@ -88,8 +129,10 @@ describe('BailianRagStore', () => {
       }
       return new Response(
         JSON.stringify({
+          code: 'Success',
+          success: true,
           data: {
-            chunks: [
+            nodes: [
               {
                 text: '# 文章一\n- 来源标识：ARTICLE:01890a5d-ac96-7000-8000-000000000001\n- 站内路径：art-1\n介绍',
                 score: 0.6,
@@ -118,30 +161,172 @@ describe('BailianRagStore', () => {
     }
   });
 
-  it('新版数据集模式配置了 datasetPublicId 时走数据集文档上传接口', async () => {
-    let calledUrl = '';
-    global.fetch = jest.fn(async (url: string | URL | Request) => {
-      calledUrl = String(url);
-      return new Response(JSON.stringify({ data: { file_id: 'doc-99', chunk_count: 2 } }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
+  it('数据集模式走官方三步流程 applyFileUploadLease → PUT 预签名 URL → addFile，且支持旧文件清理', async () => {
+    const calls: Array<{ url: string; method: string; headers: Record<string, string>; body?: unknown }> = [];
+    global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      calls.push({
+        url: u,
+        method,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
       });
+      if (u.endsWith('/api/v1/connector/dash/applyFileUploadLease')) {
+        return new Response(
+          JSON.stringify({
+            code: 'Success',
+            success: true,
+            data: {
+              leaseId: 'lease-001',
+              param: {
+                method: 'PUT',
+                url: 'https://bucket.oss-cn-beijing.aliyuncs.com/upload/doc.md?sig=1',
+                headers: {
+                  Host: 'bucket.oss-cn-beijing.aliyuncs.com',
+                  'Content-Type': 'text/markdown; charset=utf-8',
+                  'x-oss-meta-tag': 'ustil',
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (u.startsWith('https://bucket.oss-cn-beijing.aliyuncs.com/')) {
+        return new Response('', { status: 200 });
+      }
+      if (u.endsWith('/api/v1/connector/dash/addFile')) {
+        return new Response(
+          JSON.stringify({
+            code: 'Success',
+            success: true,
+            data: { fileId: 'file-new-99', chunkCount: 3 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (u.endsWith('/api/v1/connector/dash/deleteFile')) {
+        return new Response(
+          JSON.stringify({ code: 'Success', success: true, data: {} }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
     }) as typeof fetch;
 
-    const store = makeStore({ datasetPublicId: 'ds-pub-1' });
-    const res = await store.upsertDocument({
-      docKey: 'ARTICLE:1',
-      sourceType: 'ARTICLE',
-      sourceId: '01890a5d-ac96-7000-8000-000000000001',
-      slug: 'a',
-      title: '标题',
-      content: '正文',
-      visibility: 'PUBLIC_ALL',
-      updatedAt: new Date().toISOString(),
-      metadata: {},
+    const store = makeStore({
+      datasetPublicId: 'conn_file_pub_1',
+      categoryPublic: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
     });
 
-    expect(calledUrl).toBe('https://dashscope.aliyuncs.com/api/v1/datasets/ds-pub-1/documents');
-    expect(res).toEqual({ externalDocId: 'doc-99', chunkCount: 2 });
+    const res = await store.upsertDocument(
+      {
+        docKey: 'ARTICLE:01890a5d-ac96-7000-8000-000000000001',
+        sourceType: 'ARTICLE',
+        sourceId: '01890a5d-ac96-7000-8000-000000000001',
+        slug: 'a',
+        title: '标题',
+        content: '正文内容',
+        visibility: 'PUBLIC_ALL',
+        updatedAt: new Date().toISOString(),
+        metadata: {},
+      },
+      'file-old-01',
+    );
+
+    expect(res).toEqual({ externalDocId: 'file-new-99', chunkCount: 3 });
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/applyFileUploadLease',
+      'https://bucket.oss-cn-beijing.aliyuncs.com/upload/doc.md?sig=1',
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/addFile',
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/deleteFile',
+    ]);
+    // OSS PUT 不得携带 Authorization 或 Host
+    expect(calls[1].headers.Authorization).toBeUndefined();
+    expect(calls[1].headers.Host).toBeUndefined();
+    expect(calls[1].headers['x-oss-meta-tag']).toBe('ustil');
+    // applyFileUploadLease 携带真实 categoryId 与 md5
+    expect(calls[0].body).toMatchObject({
+      fileName: 'ARTICLE_01890a5d-ac96-7000-8000-000000000001.md',
+      categoryId: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
+      categoryType: 'UNSTRUCTURED',
+      sizeInBytes: Buffer.byteLength('正文内容', 'utf8'),
+    });
+    // addFile 携带 leaseId 与 categoryId
+    expect(calls[2].body).toEqual({
+      leaseId: 'lease-001',
+      categoryId: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
+      categoryType: 'UNSTRUCTURED',
+    });
+    // 旧文件通过 deleteFile 删除
+    expect(calls[3].body).toEqual({ fileId: 'file-old-01' });
+  });
+
+  it('数据集类目 ID 非 cate_... 格式时直接抛出可读错误，不发无效请求', async () => {
+    global.fetch = jest.fn() as typeof fetch;
+    const store = makeStore({ datasetPublicId: 'conn_file_pub_1', categoryPublic: 'default' });
+
+    await expect(
+      store.upsertDocument({
+        docKey: 'ARTICLE:1',
+        sourceType: 'ARTICLE',
+        sourceId: '01890a5d-ac96-7000-8000-000000000001',
+        slug: 'a',
+        title: '标题',
+        content: '正文',
+        visibility: 'PUBLIC_ALL',
+        updatedAt: new Date().toISOString(),
+        metadata: {},
+      }),
+    ).rejects.toThrow(/cate_\.\.\./);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('health() 真实探活：成功时返回 ok: true，上游 404/403 时返回 ok: false 并携带失败原因', async () => {
+    global.fetch = jest.fn(async () =>
+      new Response(JSON.stringify({ code: 'Success', success: true, data: { nodes: [] } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ) as typeof fetch;
+
+    const store = makeStore({
+      datasetPublicId: 'conn_file_pub_1',
+      datasetMemberId: 'conn_file_mem_1',
+      categoryPublic: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
+      categoryMember: 'cate_1d5c9beebed34fe5af9c2406104b16b5_13912041',
+    });
+    const okHealth = await store.health();
+    expect(okHealth.ok).toBe(true);
+    expect(okHealth.detail).toContain('百炼连接正常');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    global.fetch = jest.fn(async () =>
+      new Response(JSON.stringify({ code: 'NotFound', message: 'Endpoint not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ) as typeof fetch;
+    const badHealth = await store.health();
+    expect(badHealth.ok).toBe(false);
+    expect(badHealth.detail).toContain('HTTP 404');
+  });
+
+  it('removeDocument 调用 POST /api/v1/connector/dash/deleteFile，404 视为幂等成功', async () => {
+    const urls: string[] = [];
+    const bodies: unknown[] = [];
+    global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      urls.push(String(url));
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const store = makeStore();
+    await expect(store.removeDocument('ARTICLE:1', 'file-gone-1', 'PUBLIC_ALL')).resolves.toBeUndefined();
+    expect(urls).toEqual([
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/deleteFile',
+    ]);
+    expect(bodies).toEqual([{ fileId: 'file-gone-1' }]);
   });
 });

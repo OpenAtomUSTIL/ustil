@@ -121,7 +121,7 @@ describe('RagSyncService', () => {
     expect(repo.upsertRecord).toHaveBeenCalledWith(expect.objectContaining({ syncStatus: 'DELETED', externalDocId: null }));
   });
 
-  it('百炼调用失败时按指数退避重排任务并标记 FAILED', async () => {
+  it('百炼调用失败时按指数退避重排任务并标记 FAILED，且保留真实 title 与 slug', async () => {
     repo.claimDueTasks.mockResolvedValue([
       {
         id: 't3',
@@ -150,7 +150,52 @@ describe('RagSyncService', () => {
     const res = await service.processPendingTasks();
     expect(res).toEqual({ processed: 1, succeeded: 0, failed: 1 });
     expect(repo.rescheduleTask).toHaveBeenCalledWith('t3', 1, expect.any(Date), 'HTTP 503');
-    expect(repo.upsertRecord).toHaveBeenCalledWith(expect.objectContaining({ syncStatus: 'FAILED' }));
+    expect(repo.upsertRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ syncStatus: 'FAILED', title: '文章3', slug: 'art-3' }),
+    );
+  });
+
+  it('重试缺失标题的失败记录时自动从实时内容补齐 title 与 slug', async () => {
+    repo.findRecordById.mockResolvedValue({
+      id: 'r-fail-1',
+      docKey: 'ARTICLE:a9',
+      sourceType: 'ARTICLE',
+      sourceId: '01890a5d-ac96-7000-8000-000000000009',
+      visibility: 'PUBLIC_ALL',
+      title: '',
+      slug: '',
+      chunkCount: 0,
+      syncStatus: 'FAILED',
+      lastError: 'HTTP 404',
+      syncedAt: null,
+      updatedAt: new Date(),
+    });
+    sourceLoader.loadLiveDocument.mockResolvedValue({
+      docKey: 'ARTICLE:a9',
+      sourceType: 'ARTICLE',
+      sourceId: '01890a5d-ac96-7000-8000-000000000009',
+      slug: 'hello-world',
+      title: '你好世界',
+      updatedAt: '2026-12-31T00:00:00.000Z',
+      authorId: 'u1',
+      input: { docKey: 'ARTICLE:a9', content: '正文', visibility: 'PUBLIC_ALL' },
+    });
+    repo.upsertRecord.mockImplementation(async (data: Record<string, unknown>) => ({
+      id: 'r-fail-1',
+      chunkCount: 0,
+      syncedAt: null,
+      updatedAt: new Date(),
+      ...data,
+    }));
+    repo.enqueueTasks.mockResolvedValue(1);
+
+    const view = await service.retryRecord('r-fail-1', actor);
+    expect(view.title).toBe('你好世界');
+    expect(view.slug).toBe('hello-world');
+    expect(view.syncStatus).toBe('PENDING');
+    expect(repo.enqueueTasks).toHaveBeenCalledWith([
+      expect.objectContaining({ docKey: 'ARTICLE:a9', title: '你好世界', slug: 'hello-world' }),
+    ]);
   });
 
   it('backfill --dry-run 仅统计待入队条数且不写库；rebuild 并发时抛 409', async () => {

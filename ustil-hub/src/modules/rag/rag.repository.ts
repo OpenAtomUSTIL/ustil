@@ -22,6 +22,8 @@ export interface EnqueueTaskInput {
   sourceId: string;
   action: RagSyncAction;
   visibility: RagVisibility;
+  title?: string;
+  slug?: string;
 }
 
 @Injectable()
@@ -99,8 +101,9 @@ export class RagRepository {
       .update(ragSyncRecords)
       .set({
         visibility: data.visibility,
-        title: data.title,
-        slug: data.slug,
+        // 绝不以空串覆盖已有标题/slug，防止同步异常时丢失展示名称
+        title: data.title || existing.title,
+        slug: data.slug || existing.slug,
         ...(data.contentHash !== undefined ? { contentHash: data.contentHash } : {}),
         ...(data.externalDocId !== undefined ? { externalDocId: data.externalDocId } : {}),
         ...(data.chunkCount !== undefined ? { chunkCount: data.chunkCount } : {}),
@@ -159,14 +162,21 @@ export class RagRepository {
             sourceType: item.sourceType,
             sourceId: item.sourceId,
             visibility: item.visibility,
-            title: '',
-            slug: '',
+            title: item.title ?? '',
+            slug: item.slug ?? '',
             syncStatus: 'PENDING',
           }).onConflictDoNothing();
-        } else if (rec.syncStatus === 'FAILED' || rec.syncStatus === 'DELETED') {
+        } else if (rec.syncStatus === 'FAILED' || rec.syncStatus === 'DELETED' || (!rec.title && item.title) || (!rec.slug && item.slug)) {
           await db
             .update(ragSyncRecords)
-            .set({ syncStatus: 'PENDING', lastError: null, updatedAt: now })
+            .set({
+              ...(rec.syncStatus === 'FAILED' || rec.syncStatus === 'DELETED'
+                ? { syncStatus: 'PENDING' as const, lastError: null }
+                : {}),
+              title: item.title || rec.title,
+              slug: item.slug || rec.slug,
+              updatedAt: now,
+            })
             .where(eq(ragSyncRecords.id, rec.id));
         }
       }

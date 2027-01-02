@@ -195,8 +195,12 @@ onMounted(() => {
       subtitle="阿里云百炼知识库连接状态、出站同步明细、重建索引与角色隔离检索测试。"
     >
       <template #badge>
-        <span v-if="status" class="badge" :class="status.driver === 'bailian' ? 'badge-mineral' : 'badge-gray'">
-          {{ status.driver === 'bailian' ? '百炼知识库' : '关键词降级模式（none）' }}
+        <span
+          v-if="status"
+          class="badge"
+          :class="status.driver === 'bailian' ? (status.health.ok ? 'badge-mineral' : 'badge-error') : 'badge-gray'"
+        >
+          {{ status.driver === 'bailian' ? (status.health.ok ? '百炼知识库' : '百炼连接异常') : '关键词降级模式（none）' }}
         </span>
       </template>
       <template #actions>
@@ -387,7 +391,7 @@ onMounted(() => {
     <ConfirmModal
       v-if="confirmRebuild"
       title="确认触发 RAG 重建同步？"
-      :message="sourceTypeFilter ? `将重新扫描并同步「${SOURCE_LABELS[sourceTypeFilter]}」类型的全部有效可见内容（未变更项会自动跳过）。` : '将扫描全部 5 类有效可见内容并写入同步出站队列（未变更项自动跳过，遵守百炼调用限流）。'"
+      :message="sourceTypeFilter ? `将重新扫描并同步「${SOURCE_LABELS[sourceTypeFilter]}」类型的全部有效可见内容（未变更项会自动跳过）。` : '将扫描全部 6 类有效可见内容并写入同步出站队列（未变更项自动跳过，遵守百炼调用限流）。'"
       confirm-text="开始重建"
       :busy="rebuilding"
       @confirm="triggerRebuild"

@@ -1,11 +1,12 @@
 /* RAG 存量回填脚本（v13.0 阶段二，幂等）
    用法：
      pnpm backfill:rag                        # 全量扫描并入队增量同步（未变更 contentHash 自动跳过）
+     pnpm backfill:rag -- --run-now           # 入队后立即分批执行出站队列直至清空（适合上线/修复后立即建索引）
      pnpm backfill:rag -- --dry-run           # 仅统计待同步与跳过条数，不写库
      pnpm backfill:rag -- --type=ARTICLE      # 仅回填指定类型（ARTICLE|ANNOUNCEMENT|ISSUE|ISSUE_REPLY|RESOURCE|ASSIGNMENT）
    说明：
-     遵守 AGENTS.md §8，不在应用启动时自动执行迁移；本脚本仅将有效可见内容写入 rag_sync_tasks 出站表，
-     实际外部百炼调用由 SchedulerService 分批消费，支持断点续传与失败重试。 */
+     遵守 AGENTS.md §8，不在应用启动时自动执行迁移；本脚本将有效可见内容写入 rag_sync_tasks 出站表，
+     实际外部百炼调用由 SchedulerService 分批消费，或在 --run-now 模式下当场消费完成。 */
 
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -38,13 +39,16 @@ function loadLocalEnv(): void {
   }
 }
 
-function parseArgs(argv: string[]): { dryRun: boolean; sourceType?: RagSourceType } {
+function parseArgs(argv: string[]): { dryRun: boolean; runNow: boolean; sourceType?: RagSourceType } {
   let dryRun = false;
+  let runNow = false;
   let sourceType: RagSourceType | undefined;
   for (const arg of argv) {
     if (arg === '--' || !arg) continue;
     if (arg === '--dry-run') {
       dryRun = true;
+    } else if (arg === '--run-now') {
+      runNow = true;
     } else if (arg.startsWith('--type=')) {
       const raw = arg.slice('--type='.length).trim().toUpperCase() as RagSourceType;
       if (!ALL_RAG_SOURCE_TYPES.includes(raw)) {
@@ -53,16 +57,28 @@ function parseArgs(argv: string[]): { dryRun: boolean; sourceType?: RagSourceTyp
       sourceType = raw;
     }
   }
-  return { dryRun, sourceType };
+  return { dryRun, runNow, sourceType };
 }
 
 async function main(): Promise<void> {
   loadLocalEnv();
-  const { dryRun, sourceType } = parseArgs(process.argv.slice(2));
+  const { dryRun, runNow, sourceType } = parseArgs(process.argv.slice(2));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
     const ragSyncService = app.get(RagSyncService);
     const result = await ragSyncService.backfill({ dryRun, sourceType });
+    let processed = 0;
+    let succeeded = 0;
+    let failed = 0;
+    if (runNow && !dryRun) {
+      for (let round = 0; round < 20; round += 1) {
+        const batch = await ragSyncService.processPendingTasks(50);
+        processed += batch.processed;
+        succeeded += batch.succeeded;
+        failed += batch.failed;
+        if (batch.processed === 0 || batch.failed > 0) break;
+      }
+    }
     process.stdout.write(
       JSON.stringify(
         {
@@ -71,6 +87,7 @@ async function main(): Promise<void> {
           skippedUnchanged: result.skippedUnchanged,
           totalScanned: result.totalScanned,
           byType: result.byType,
+          ...(runNow && !dryRun ? { runNow: { processed, succeeded, failed } } : {}),
         },
         null,
         2,

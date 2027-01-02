@@ -97,6 +97,7 @@ export const envValidationSchema = Joi.object({
   BAILIAN_DATASET_MEMBER_ID: Joi.string().allow('').optional(),
   BAILIAN_CATEGORY_PUBLIC: Joi.string().allow('').optional(),
   BAILIAN_CATEGORY_MEMBER: Joi.string().allow('').optional(),
+  BAILIAN_ENABLE_INDEX_JOB: Joi.string().valid('true', 'false').default('false'),
   RAG_SEARCH_TIMEOUT_MS: Joi.number().integer().positive().default(6000),
   RAG_SYNC_BATCH_SIZE: Joi.number().integer().positive().max(200).default(20),
   // —— 简易 AI 助手（v13.0 阶段三，通用 OpenAI 兼容 + BYOK 安全与全局熔断）——
