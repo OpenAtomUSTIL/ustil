@@ -67,8 +67,10 @@ function extractDocMetaFromText(text: string): {
   slug?: string;
   title?: string;
 } {
-  const typeMatch = /-\s*来源标识：\s*([A-Z_]+):([0-9a-f-]{36})/i.exec(text);
-  const slugMatch = /-\s*站内路径：\s*([^\n\r]+)/.exec(text);
+  const typeMatch = /来源标识[：:]\s*([A-Z_]+):([0-9a-f-]{36})/i.exec(text);
+  const slugMatch =
+    /(?:^|\n)-\s*站内路径[：:]\s*([^\n\r#]+)/.exec(text) ??
+    /站内路径[：:]\s*([^\n\r#]+?)(?=(?:作者[：:]|标签[：:]|更新时间[：:]|$))/.exec(text);
   const titleMatch = /^#\s+(.+)$/m.exec(text);
   const rawType = typeMatch?.[1]?.toUpperCase() as RagSourceType | undefined;
   return {
@@ -155,6 +157,8 @@ export class BailianRagStore implements RagStore {
   private readonly categoryMember: string;
   private readonly enableIndexJob: boolean;
   private readonly searchTimeoutMs: number;
+  private readonly isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WORKER_ID);
+  private lastRequestAt = 0;
 
   constructor(configService: ConfigService) {
     const cfg = configService.get<AppConfig['rag']>('app.rag');
@@ -206,31 +210,82 @@ export class BailianRagStore implements RagStore {
     return text.replace(/Bearer\s+\S+/gi, 'Bearer ***').slice(0, 240);
   }
 
+  private sleep(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private isThrottledResponse(res: { status: number; body: unknown }): boolean {
+    if (res.status === 429) return true;
+    if (res.body && typeof res.body === 'object') {
+      const b = res.body as Record<string, unknown>;
+      const statusCode = Number(b.status_code ?? b.status ?? 0);
+      const code = typeof b.code === 'string' ? b.code.toLowerCase() : '';
+      return statusCode === 429 || code.includes('throttling') || code.includes('ratelimit');
+    }
+    return false;
+  }
+
   private async requestJson(
     path: string,
     init: RequestInit,
     timeoutMs = this.searchTimeoutMs,
   ): Promise<{ ok: boolean; status: number; body: unknown }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${this.endpoint}${path}`, {
-        ...init,
-        signal: controller.signal,
-      });
-      let body: unknown = null;
-      const text = await res.text();
-      if (text) {
-        try {
-          body = JSON.parse(text);
-        } catch {
-          body = { raw: text.slice(0, 200) };
+    const minGapMs = this.isTestEnv ? 0 : 135;
+    const maxRetries = 3;
+    const retryDelaysMs = this.isTestEnv ? [1, 2, 4] : [1000, 2000, 4000];
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      if (minGapMs > 0 && this.lastRequestAt > 0) {
+        const wait = minGapMs - (Date.now() - this.lastRequestAt);
+        if (wait > 0) {
+          await this.sleep(wait);
         }
       }
-      return { ok: res.ok, status: res.status, body };
-    } finally {
-      clearTimeout(timer);
+      this.lastRequestAt = Date.now();
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let result: { ok: boolean; status: number; body: unknown; retryAfterSec?: number };
+      try {
+        const res = await fetch(`${this.endpoint}${path}`, {
+          ...init,
+          signal: controller.signal,
+        });
+        let body: unknown = null;
+        const text = await res.text();
+        if (text) {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = { raw: text.slice(0, 200) };
+          }
+        }
+        const retryAfterRaw = res.headers?.get?.('retry-after');
+        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : undefined;
+        result = {
+          ok: res.ok,
+          status: res.status,
+          body,
+          retryAfterSec: Number.isFinite(retryAfterSec) && retryAfterSec! > 0 ? retryAfterSec : undefined,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!this.isThrottledResponse(result) || attempt === maxRetries) {
+        return { ok: result.ok, status: result.status, body: result.body };
+      }
+
+      const backoffMs =
+        !this.isTestEnv && result.retryAfterSec
+          ? Math.min(result.retryAfterSec * 1000, 8000)
+          : retryDelaysMs[attempt];
+      this.logger.warn(`bailian 429 throttled path=${path} attempt=${attempt + 1}, retry in ${backoffMs}ms`);
+      await this.sleep(backoffMs);
     }
+
+    return { ok: false, status: 429, body: null };
   }
 
   private assertBailianSuccess(
@@ -270,17 +325,18 @@ export class BailianRagStore implements RagStore {
     buffer: Buffer,
     categoryId: string,
   ): Promise<{ leaseId: string; param: UploadLeaseParam }> {
-    const md5 = createHash('md5').update(buffer).digest('hex');
+    // 阿里云百炼 Knowledge API：sizeBytes 为字符串，contentMd5 为 16 字节 MD5 的 Base64，类目字段名为 category
+    const contentMd5 = createHash('md5').update(buffer).digest('base64');
     const res = await this.requestJson(
       '/api/v1/connector/dash/applyFileUploadLease',
       {
         method: 'POST',
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
+          category: categoryId,
           fileName: filename,
-          md5,
-          sizeInBytes: buffer.length,
-          categoryId,
+          sizeBytes: String(buffer.length),
+          contentMd5,
           categoryType: 'UNSTRUCTURED',
         }),
       },
@@ -321,6 +377,7 @@ export class BailianRagStore implements RagStore {
   }
 
   private async addFileFromLease(leaseId: string, categoryId: string): Promise<{ fileId: string; chunkCount?: number }> {
+    // 阿里云百炼 Knowledge API：类目字段名为 category，parser 必填
     const res = await this.requestJson(
       '/api/v1/connector/dash/addFile',
       {
@@ -328,8 +385,9 @@ export class BailianRagStore implements RagStore {
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           leaseId,
-          categoryId,
+          category: categoryId,
           categoryType: 'UNSTRUCTURED',
+          parser: 'AUTO_SELECT',
         }),
       },
       Math.max(this.searchTimeoutMs, 15000),
@@ -345,6 +403,33 @@ export class BailianRagStore implements RagStore {
     return { fileId, chunkCount };
   }
 
+  private async waitForFileParsed(fileId: string): Promise<void> {
+    const maxRounds = this.isTestEnv ? 1 : 15;
+    const delayMs = this.isTestEnv ? 0 : 1500;
+    for (let round = 0; round < maxRounds; round += 1) {
+      const res = await this.requestJson(
+        '/api/v1/connector/dash/describeFile',
+        {
+          method: 'POST',
+          headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ fileId }),
+        },
+        Math.max(this.searchTimeoutMs, 10000),
+      );
+      const body = this.assertBailianSuccess(res, '百炼文件解析状态查询失败');
+      const data = this.extractDataObject(body);
+      const status = String(data.status ?? '').toUpperCase();
+      if (status === 'PARSE_SUCCESS') return;
+      if (status === 'FAIL') {
+        throw new Error(`百炼文件解析失败（fileId=${fileId}）`);
+      }
+      if (round < maxRounds - 1) {
+        await this.sleep(delayMs);
+      }
+    }
+    throw new Error(`百炼文件解析超时（fileId=${fileId}）`);
+  }
+
   private async createIndexJob(kbId: string, fileId: string): Promise<void> {
     const res = await this.requestJson(
       '/api/v1/indices/rag/index/job/create',
@@ -352,8 +437,9 @@ export class BailianRagStore implements RagStore {
         method: 'POST',
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          index_id: kbId,
-          file_id: fileId,
+          indexId: kbId,
+          sourceType: 'DATA_CENTER_FILE',
+          docIds: [fileId],
         }),
       },
       Math.max(this.searchTimeoutMs, 15000),
@@ -387,15 +473,16 @@ export class BailianRagStore implements RagStore {
     await this.uploadToPresignedUrl(param, buffer);
     const { fileId, chunkCount } = await this.addFileFromLease(leaseId, datasetTarget.categoryId);
 
-    // 若显式开启手动建索引，额外触发 /api/v1/indices/rag/index/job/create
+    // 若显式开启手动建索引，等待解析完成后触发 /api/v1/indices/rag/index/job/create
     const kbId = this.kbIdFor(input.visibility);
     if (this.enableIndexJob && kbId) {
+      await this.waitForFileParsed(fileId);
       await this.createIndexJob(kbId, fileId);
     }
 
     // 更新文档时清理旧 fileId，防止知识库残留旧切片（失败仅告警不阻断本次成功写入）
     if (existingExternalId && existingExternalId !== fileId) {
-      await this.deleteRemoteFile(existingExternalId).catch((err: unknown) => {
+      await this.deleteRemoteFile(existingExternalId, input.visibility).catch((err: unknown) => {
         this.logger.warn(
           `bailian old file cleanup warn docKey=${input.docKey}: ${err instanceof Error ? err.message : 'unknown'}`,
         );
@@ -408,7 +495,33 @@ export class BailianRagStore implements RagStore {
     };
   }
 
-  private async deleteRemoteFile(fileId: string): Promise<void> {
+  private async deleteRemoteFile(fileId: string, visibility: RagVisibility = 'PUBLIC_ALL'): Promise<void> {
+    const kbId = this.kbIdFor(visibility);
+    if (kbId) {
+      const kbRes = await this.requestJson(
+        '/api/v1/indices/rag/index/delete_file',
+        {
+          method: 'POST',
+          headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ index_id: kbId, doc_ids: [fileId] }),
+        },
+        Math.max(this.searchTimeoutMs, 10000),
+      );
+      if (kbRes.status !== 404) {
+        const kbBody =
+          kbRes.body && typeof kbRes.body === 'object' ? (kbRes.body as Record<string, unknown>) : null;
+        const kbCode = typeof kbBody?.code === 'string' ? kbBody.code : '';
+        const kbMessage = typeof kbBody?.message === 'string' ? kbBody.message : '';
+        const kbNotFound =
+          kbCode.toLowerCase().includes('notfound') ||
+          kbCode.toLowerCase().includes('notexist') ||
+          /不存在|not\s*exist|cant\s*find/i.test(kbMessage);
+        if (!kbNotFound) {
+          this.assertBailianSuccess(kbRes, '百炼知识库删除文档失败');
+        }
+      }
+    }
+
     const res = await this.requestJson(
       '/api/v1/connector/dash/deleteFile',
       {
@@ -429,7 +542,7 @@ export class BailianRagStore implements RagStore {
     if (
       code.toLowerCase().includes('notfound') ||
       code.toLowerCase().includes('notexist') ||
-      /不存在|not\s*exist/i.test(message)
+      /不存在|not\s*exist|cant\s*find/i.test(message)
     ) {
       return;
     }
@@ -439,10 +552,10 @@ export class BailianRagStore implements RagStore {
   async removeDocument(
     _docKey: string,
     externalDocId?: string | null,
-    _visibility: RagVisibility = 'PUBLIC_ALL',
+    visibility: RagVisibility = 'PUBLIC_ALL',
   ): Promise<void> {
     if (!this.apiKey || !externalDocId) return;
-    await this.deleteRemoteFile(externalDocId);
+    await this.deleteRemoteFile(externalDocId, visibility);
   }
 
   private async searchSingleKb(
@@ -636,7 +749,9 @@ export class BailianRagStore implements RagStore {
 
     const kbSummary = `公开库(${this.kbPublicId})检索可达${this.kbMemberId ? `，成员库(${this.kbMemberId})已配置` : '，成员库未配置'}`;
     const modeSummary = this.datasetPublicId
-      ? '数据集+自动索引模式'
+      ? this.enableIndexJob
+        ? '数据集+显式建索引模式'
+        : '数据集+自动索引模式'
       : '知识库检索模式';
     const warnSuffix = warnings.length > 0 ? `；注意：${warnings.join('、')}` : '';
 

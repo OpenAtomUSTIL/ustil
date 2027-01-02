@@ -52,4 +52,13 @@ describe('rag-chunker', () => {
     expect(snippet).toContain('关键命中词');
     expect(snippet.length).toBeLessThanOrEqual(44);
   });
+
+  it('extractSnippet 剥离百炼去换行后的内联元数据头并保留正文', () => {
+    const raw =
+      'USTIL 开放论坛正式上线类型：公告来源标识：ANNOUNCEMENT:01a1f92e-4c50-7172-be0e-1c80fc60995a站内路径：ustil-开放论坛正式上线作者：管理员置顶：否更新时间：2026-11-21T01:17:42.359Z欢迎加入社区论坛';
+    const snippet = extractSnippet(raw, '社区论坛', 120);
+    expect(snippet).not.toContain('来源标识');
+    expect(snippet).not.toContain('站内路径');
+    expect(snippet).toContain('欢迎加入社区论坛');
+  });
 });

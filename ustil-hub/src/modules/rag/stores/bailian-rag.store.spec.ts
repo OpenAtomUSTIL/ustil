@@ -149,11 +149,12 @@ describe('BailianRagStore', () => {
     expect(hits.map((h) => h.sourceType)).toEqual(['ASSIGNMENT', 'ARTICLE']);
   });
 
-  it('上游返回 429 时抛出错误且不泄露 API Key', async () => {
+  it('上游返回 429 时退避重试，持续失败时抛出错误且不泄露 API Key', async () => {
     global.fetch = jest.fn(async () => new Response('Too Many Requests', { status: 429 })) as typeof fetch;
     const store = makeStore({ dashscopeApiKey: 'sk-super-secret-value' });
 
     await expect(store.search('测试', { visibility: ['PUBLIC_ALL'], topK: 5 })).rejects.toThrow(/HTTP 429/);
+    expect(global.fetch).toHaveBeenCalledTimes(4);
     try {
       await store.search('测试', { visibility: ['PUBLIC_ALL'], topK: 5 });
     } catch (err) {
@@ -206,6 +207,12 @@ describe('BailianRagStore', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (u.endsWith('/api/v1/indices/rag/index/delete_file')) {
+        return new Response(
+          JSON.stringify({ code: 'Success', success: true, data: { deleted: ['file-old-01'] } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (u.endsWith('/api/v1/connector/dash/deleteFile')) {
         return new Response(
           JSON.stringify({ code: 'Success', success: true, data: {} }),
@@ -240,27 +247,100 @@ describe('BailianRagStore', () => {
       'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/applyFileUploadLease',
       'https://bucket.oss-cn-beijing.aliyuncs.com/upload/doc.md?sig=1',
       'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/addFile',
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/indices/rag/index/delete_file',
       'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/deleteFile',
     ]);
     // OSS PUT 不得携带 Authorization 或 Host
     expect(calls[1].headers.Authorization).toBeUndefined();
     expect(calls[1].headers.Host).toBeUndefined();
     expect(calls[1].headers['x-oss-meta-tag']).toBe('ustil');
-    // applyFileUploadLease 携带真实 categoryId 与 md5
-    expect(calls[0].body).toMatchObject({
+    // applyFileUploadLease 携带官方字段 category / sizeBytes 字符串 / contentMd5 Base64
+    expect(calls[0].body).toEqual({
       fileName: 'ARTICLE_01890a5d-ac96-7000-8000-000000000001.md',
-      categoryId: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
+      category: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
       categoryType: 'UNSTRUCTURED',
-      sizeInBytes: Buffer.byteLength('正文内容', 'utf8'),
+      sizeBytes: String(Buffer.byteLength('正文内容', 'utf8')),
+      contentMd5: require('crypto').createHash('md5').update(Buffer.from('正文内容', 'utf8')).digest('base64'),
     });
-    // addFile 携带 leaseId 与 categoryId
+    // addFile 携带官方字段 leaseId / category / categoryType / parser
     expect(calls[2].body).toEqual({
       leaseId: 'lease-001',
-      categoryId: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
+      category: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
       categoryType: 'UNSTRUCTURED',
+      parser: 'AUTO_SELECT',
     });
-    // 旧文件通过 deleteFile 删除
-    expect(calls[3].body).toEqual({ fileId: 'file-old-01' });
+    // 旧文件先从知识库移除，再从数据集 deleteFile 删除
+    expect(calls[3].body).toEqual({ index_id: '279h2wwg6z', doc_ids: ['file-old-01'] });
+    expect(calls[4].body).toEqual({ fileId: 'file-old-01' });
+  });
+
+  it('开启 enableIndexJob 时等待 describeFile PARSE_SUCCESS 并按官方字段调用 job/create', async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body });
+      if (u.endsWith('/api/v1/connector/dash/applyFileUploadLease')) {
+        return new Response(
+          JSON.stringify({
+            code: 'Success',
+            success: true,
+            data: { leaseId: 'lease-2', param: { method: 'PUT', url: 'https://bucket.oss-cn-beijing.aliyuncs.com/u.md', headers: {} } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (u.startsWith('https://bucket.oss-cn-beijing.aliyuncs.com/')) return new Response('', { status: 200 });
+      if (u.endsWith('/api/v1/connector/dash/addFile')) {
+        return new Response(JSON.stringify({ code: 'Success', success: true, data: { fileId: 'file-2' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (u.endsWith('/api/v1/connector/dash/describeFile')) {
+        return new Response(JSON.stringify({ code: 'Success', success: true, data: { fileId: 'file-2', status: 'PARSE_SUCCESS' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (u.endsWith('/api/v1/indices/rag/index/job/create')) {
+        return new Response(JSON.stringify({ code: 'Success', success: true, data: { ingestionId: 'job-2' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const store = makeStore({
+      datasetMemberId: 'conn_file_mem_1',
+      categoryMember: 'cate_1d5c9beebed34fe5af9c2406104b16b5_13912041',
+      enableIndexJob: true,
+    });
+
+    await store.upsertDocument({
+      docKey: 'ASSIGNMENT:01890a5d-ac96-7000-8000-000000000009',
+      sourceType: 'ASSIGNMENT',
+      sourceId: '01890a5d-ac96-7000-8000-000000000009',
+      slug: 'hw1',
+      title: '作业一',
+      content: '作业说明',
+      visibility: 'MEMBER_PLUS',
+      updatedAt: new Date().toISOString(),
+      metadata: {},
+    });
+
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/applyFileUploadLease',
+      'https://bucket.oss-cn-beijing.aliyuncs.com/u.md',
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/addFile',
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/describeFile',
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/indices/rag/index/job/create',
+    ]);
+    expect(calls[4].body).toEqual({
+      indexId: 'msc7batuhz',
+      sourceType: 'DATA_CENTER_FILE',
+      docIds: ['file-2'],
+    });
   });
 
   it('数据集类目 ID 非 cate_... 格式时直接抛出可读错误，不发无效请求', async () => {
@@ -313,7 +393,7 @@ describe('BailianRagStore', () => {
     expect(badHealth.detail).toContain('HTTP 404');
   });
 
-  it('removeDocument 调用 POST /api/v1/connector/dash/deleteFile，404 视为幂等成功', async () => {
+  it('removeDocument 先调用知识库 delete_file，再调用数据集 deleteFile，404 视为幂等成功', async () => {
     const urls: string[] = [];
     const bodies: unknown[] = [];
     global.fetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -325,8 +405,9 @@ describe('BailianRagStore', () => {
     const store = makeStore();
     await expect(store.removeDocument('ARTICLE:1', 'file-gone-1', 'PUBLIC_ALL')).resolves.toBeUndefined();
     expect(urls).toEqual([
+      'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/indices/rag/index/delete_file',
       'https://llm-testws123.cn-beijing.maas.aliyuncs.com/api/v1/connector/dash/deleteFile',
     ]);
-    expect(bodies).toEqual([{ fileId: 'file-gone-1' }]);
+    expect(bodies).toEqual([{ index_id: '279h2wwg6z', doc_ids: ['file-gone-1'] }, { fileId: 'file-gone-1' }]);
   });
 });
