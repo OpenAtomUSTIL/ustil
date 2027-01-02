@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Page } from '../../common/dto/page';
 import { CurrentAuthUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/decorators/roles.decorator';
@@ -6,6 +6,7 @@ import { requireRole } from '../../common/permissions';
 import { insertWithUniqueSlug } from '../../common/utils/identifiers';
 import { AuditLogService } from '../audit/audit-log.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RagOutboxService } from '../rag/rag-outbox.service';
 import { AttachmentView } from '../storage/storage.types';
 import { UploadedFileInput, UploadsService } from '../storage/uploads.service';
 import { UsersService } from '../users/users.service';
@@ -34,6 +35,7 @@ export class AssignmentsService {
     private readonly uploadsService: UploadsService,
     private readonly notificationsService: NotificationsService,
     private readonly auditLogService: AuditLogService,
+    @Optional() private readonly ragOutbox?: RagOutboxService,
   ) {}
 
   // 状态由时间派生，截止判断以服务端时间为准（AGENTS.md §13）
@@ -250,6 +252,7 @@ export class AssignmentsService {
       targetId: row.id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ASSIGNMENT', row.id);
     return this.getDetail(row.id, user);
   }
 
@@ -308,6 +311,7 @@ export class AssignmentsService {
       targetId: id,
       detail: { title: dto.title ?? row.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ASSIGNMENT', id);
     return this.getDetail(id, user);
   }
 
@@ -324,6 +328,7 @@ export class AssignmentsService {
       targetId: id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueDelete('ASSIGNMENT', id);
   }
 
   async listDeletedAssignments(
@@ -350,6 +355,31 @@ export class AssignmentsService {
       targetId: id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ASSIGNMENT', id);
+  }
+
+  // ===== RAG 只读数据出口 =====
+
+  async findRagRowById(id: string): Promise<AssignmentRow | null> {
+    return this.assignmentsRepository.findById(id);
+  }
+
+  async findActiveRagRowsByIds(ids: string[]): Promise<AssignmentRow[]> {
+    return this.assignmentsRepository.findByIds(ids);
+  }
+
+  async listActiveRagRows(limit: number, offset: number): Promise<AssignmentRow[]> {
+    return this.assignmentsRepository.listActive(limit, offset);
+  }
+
+  /** AI 助手上下文感知：仅返回可见作业题面（排除软删，绝不包含任何学生提交） */
+  async findVisibleContextForAi(id: string, user: CurrentAuthUser): Promise<{ title: string; content: string } | null> {
+    if (user.role === Role.VISITOR) {
+      throw new ForbiddenException('无权访问该资源');
+    }
+    const row = await this.assignmentsRepository.findByIdOrSlug(id);
+    if (!row || row.deletedAt !== null) return null;
+    return { title: row.title, content: row.description.slice(0, 3000) };
   }
 
   async submit(

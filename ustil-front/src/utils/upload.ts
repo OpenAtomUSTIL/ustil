@@ -3,6 +3,12 @@
 /** 作业提交扩展名白名单 */
 export const SUBMIT_EXTENSIONS = ['doc', 'docx', 'pdf', 'png', 'jpg', 'jpeg', 'zip'] as const
 
+/** 资料库附件扩展名白名单（与后端 RESOURCE_ALLOWED 对齐） */
+export const RESOURCE_EXTENSIONS = [
+  'pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx',
+  'txt', 'md', 'epub', 'zip', 'tar', 'gz', 'png', 'jpg', 'jpeg',
+] as const
+
 /** 头像扩展名白名单 */
 export const AVATAR_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const
 

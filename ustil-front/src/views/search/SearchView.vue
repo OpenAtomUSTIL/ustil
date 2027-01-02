@@ -18,7 +18,6 @@ import type {
   FollowUserItem,
   IssueListItem,
   Page,
-  ResourceCategory,
   ResourceItem,
 } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +25,7 @@ import { useToastStore } from '@/stores/toast'
 import { contentPathId } from '@/utils/content-path'
 import { formatDateTime, roleLabel, timeAgo } from '@/utils/format'
 import { KEYWORD_MAX } from '@/utils/limits'
+import { RESOURCE_CATEGORY_LABELS, resourceExcerpt } from '@/utils/resources'
 import AppAvatar from '@/components/AppAvatar.vue'
 import ArticleCard from '@/components/ArticleCard.vue'
 import BasePagination from '@/components/BasePagination.vue'
@@ -52,13 +52,7 @@ const TABS: { value: SearchType; label: string }[] = [
   { value: 'assignment', label: '作业' },
 ]
 
-const CATEGORY_LABELS: Record<ResourceCategory, string> = {
-  GITHUB: 'GitHub',
-  EXAM: '考试题',
-  EBOOK: '电子书',
-  DOCUMENT: '电子文档',
-  OTHER: '其他',
-}
+const CATEGORY_LABELS = RESOURCE_CATEGORY_LABELS
 
 /** 「全部」分类预览条数；分类页分页大小 */
 const PREVIEW_SIZE = 5
@@ -364,12 +358,14 @@ watch(() => [route.query.q, route.query.type], () => {
 
             <div v-else-if="group.key === 'resource'" class="result-list">
               <div v-for="item in resourceResults?.items ?? []" :key="item.id" class="row-item">
-                <a class="row-title" :href="item.url" target="_blank" rel="noopener noreferrer">
-                  {{ item.title }} ↗
-                </a>
-                <p v-if="item.description" class="row-desc">{{ item.description }}</p>
+                <RouterLink class="row-title" :to="{ name: 'resource-detail', params: { id: contentPathId(item) } }">
+                  {{ item.pinned ? '[置顶] ' : '' }}{{ item.title }}
+                </RouterLink>
+                <p v-if="resourceExcerpt(item.description)" class="row-desc">{{ resourceExcerpt(item.description) }}</p>
                 <div class="row-meta">
-                  <span class="badge badge-gray">{{ CATEGORY_LABELS[item.category] }}</span>
+                  <span class="badge badge-gray">{{ CATEGORY_LABELS[item.category] ?? item.category }}</span>
+                  <span v-if="item.attachment" class="badge badge-plum">含附件</span>
+                  <a v-if="item.url" :href="item.url" target="_blank" rel="noopener noreferrer">外链 ↗</a>
                   <RouterLink class="row-who" :to="{ name: 'user-profile', params: { id: item.creatorUsername } }">
                     {{ item.creatorName }}
                   </RouterLink>

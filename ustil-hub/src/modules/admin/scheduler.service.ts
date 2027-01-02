@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { RagSyncService } from '../rag/rag-sync.service';
 import { UploadsService } from '../storage/uploads.service';
 import { SnakeService } from '../users/snake.service';
 import { UsersService } from '../users/users.service';
@@ -13,6 +14,7 @@ export class SchedulerService {
     private readonly usersService: UsersService,
     private readonly snakeService: SnakeService,
     private readonly uploadsService: UploadsService,
+    @Optional() private readonly ragSyncService?: RagSyncService,
   ) {}
 
   // 每日 03:00：删除创建满 7 天的 VISITOR（7 天内未持码转正）
@@ -28,6 +30,18 @@ export class SchedulerService {
   @Cron('*/10 * * * *')
   async cleanupFiles(): Promise<void> {
     await this.uploadsService.flushPendingFileDeletions();
+  }
+
+  // 每 2 分钟消费 RAG 增量同步出站表（内置 pg advisory lock 防多实例并发）
+  @Cron('*/2 * * * *')
+  async syncRagOutbox(): Promise<void> {
+    if (!this.ragSyncService) return;
+    const result = await this.ragSyncService.processPendingTasks();
+    if (result.processed > 0) {
+      this.logger.log(
+        `rag outbox processed=${result.processed} succeeded=${result.succeeded} failed=${result.failed}`,
+      );
+    }
   }
 
   // 每日 03:10：MEMBER 注册满 4 年自动升 ALUMNI

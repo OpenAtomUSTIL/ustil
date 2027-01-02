@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, HttpException, HttpStatus, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { AppConfig, configuration } from '../../config/configuration';
+import { AppConfig, configuration, defaultAiConfig, defaultRagConfig } from '../../config/configuration';
 import { Role } from '../../common/decorators/roles.decorator';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { REDIS_CLIENT, REFRESH_TOKEN_STORE } from '../../db/redis';
@@ -52,6 +52,8 @@ const testConfig: AppConfig = {
     api: { secretId: '', secretKey: '', region: 'ap-guangzhou' },
     smtp: { host: '', port: 465, user: '', pass: '' },
   },
+  rag: defaultRagConfig,
+  ai: defaultAiConfig,
 };
 
 const selfFixture: UserSelf = {

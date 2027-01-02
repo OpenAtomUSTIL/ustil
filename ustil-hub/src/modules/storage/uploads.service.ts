@@ -29,6 +29,26 @@ const ASSIGNMENT_ALLOWED: Record<string, string[]> = {
   zip: ['application/zip', 'application/x-zip-compressed'],
 };
 
+// 资料库附件白名单：电子书、讲义文档、题库压缩包与图片（双校验，不同浏览器对 md/txt/gz/epub 可能附带多种标准 mime）
+export const RESOURCE_ALLOWED: Record<string, string[]> = {
+  pdf: ['application/pdf'],
+  doc: ['application/msword'],
+  docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ppt: ['application/vnd.ms-powerpoint'],
+  pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  xls: ['application/vnd.ms-excel'],
+  xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  txt: ['text/plain'],
+  md: ['text/markdown', 'text/plain', 'text/x-markdown'],
+  epub: ['application/epub+zip', 'application/octet-stream', 'application/zip'],
+  zip: ['application/zip', 'application/x-zip-compressed'],
+  tar: ['application/x-tar'],
+  gz: ['application/gzip', 'application/x-gzip'],
+  png: ['image/png'],
+  jpg: ['image/jpeg'],
+  jpeg: ['image/jpeg'],
+};
+
 // 头像白名单：png / jpg / jpeg
 const AVATAR_ALLOWED: Record<string, string[]> = {
   png: ['image/png'],
@@ -108,6 +128,7 @@ export class UploadsService {
   }
 
   private toView(row: AttachmentRow): AttachmentView {
+    const isResource = row.key.startsWith('resource-');
     return {
       id: row.id,
       key: row.key,
@@ -115,8 +136,8 @@ export class UploadsService {
       originalName: sanitizeOriginalFileName(row.originalName, this.fileExt(row.key)),
       size: row.size,
       mime: row.mime,
-      // 私有附件永远走作业权限校验，不能暴露 local / R2 的通用读取出口。
-      url: `/api/v1/assignments/files/${row.id}`,
+      // 私有附件永远走业务权限校验，不能暴露 local / R2 的通用读取出口。
+      url: isResource ? `/api/v1/resources/files/${row.id}` : `/api/v1/assignments/files/${row.id}`,
     };
   }
 
@@ -128,6 +149,28 @@ export class UploadsService {
   async saveAssignmentFile(file: UploadedFileInput, uploaderId: string): Promise<AttachmentView> {
     const ext = this.validate(file, ASSIGNMENT_ALLOWED);
     const key = `assignment-${this.buildKey(ext)}`;
+    const size = file.size > 0 ? file.size : file.buffer.length;
+    const originalName = sanitizeOriginalFileName(file.originalname, ext);
+    await this.storage.put(key, file.buffer, file.mimetype.toLowerCase());
+    try {
+      const row = await this.attachmentsRepository.insert({
+        key,
+        originalName,
+        size,
+        mime: file.mimetype.toLowerCase(),
+        uploaderId,
+      });
+      return this.toView(row);
+    } catch (error) {
+      await this.storage.remove(key);
+      throw error;
+    }
+  }
+
+  // 资料库附件（电子书 / 讲义文档 / 题库压缩包）：校验 → 落盘 → 记录 attachments
+  async saveResourceFile(file: UploadedFileInput, uploaderId: string): Promise<AttachmentView> {
+    const ext = this.validate(file, RESOURCE_ALLOWED);
+    const key = `resource-${this.buildKey(ext)}`;
     const size = file.size > 0 ? file.size : file.buffer.length;
     const originalName = sanitizeOriginalFileName(file.originalname, ext);
     await this.storage.put(key, file.buffer, file.mimetype.toLowerCase());
@@ -213,8 +256,8 @@ export class UploadsService {
       throw new NotFoundException('文件不存在');
     }
     // 同时拦截旧 key 和新私有前缀，避免仅换 URL 后旧链接仍然能绕过权限。
-    if (key.startsWith('assignment-') || await this.attachmentsRepository.findByKey(key)) {
-      throw new ForbiddenException('请通过作业提交页面访问附件');
+    if (key.startsWith('assignment-') || key.startsWith('resource-') || await this.attachmentsRepository.findByKey(key)) {
+      throw new ForbiddenException('请通过对应业务页面访问附件');
     }
     if (!/\.(png|jpe?g)$/i.test(key)) throw new NotFoundException('文件不存在');
     return this.storage.get(key);

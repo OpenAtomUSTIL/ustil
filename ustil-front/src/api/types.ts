@@ -423,19 +423,38 @@ export interface NotificationItem {
 
 /* ============ 资源库 ============ */
 
-export type ResourceCategory = 'GITHUB' | 'EXAM' | 'EBOOK' | 'DOCUMENT' | 'OTHER'
+export type ResourceCategory =
+  | 'ROADMAP'
+  | 'TUTORIAL'
+  | 'GITHUB'
+  | 'COMPETITION'
+  | 'DOCUMENT'
+  | 'EBOOK'
+  | 'EXAM'
+  | 'TOOL'
+  | 'OTHER'
+
+export type ResourceStatus = 'PENDING' | 'PUBLISHED' | 'REJECTED'
+
+export type ResourceSort = 'latest' | 'oldest' | 'title'
 
 export interface ResourceItem {
   id: string
   slug: string
   title: string
   description: string | null
-  url: string
+  url: string | null
   category: ResourceCategory
+  status: ResourceStatus
+  reviewNote: string | null
+  reviewedAt: string | null
+  pinned: boolean
+  pinnedAt: string | null
   tags: string[]
   creatorId: string
   creatorName: string
   creatorUsername: string
+  attachment: AttachmentView | null
   createdAt: string
   updatedAt: string
 }
@@ -443,9 +462,17 @@ export interface ResourceItem {
 export interface ResourceWriteRequest {
   title: string
   description?: string
-  url: string
+  url?: string
   category: ResourceCategory
   tags?: string[]
+  pinned?: boolean
+  removeAttachment?: boolean
+  file?: File | null
+}
+
+export interface ResourceReviewRequest {
+  action: 'approve' | 'reject' | 'unpublish'
+  note?: string
 }
 
 /* ============ 标签 ============ */
@@ -549,8 +576,8 @@ export interface PinnedItem {
   id: string
   slug: string
   title: string
-  /** RESOURCE 目标的外链；文章/讨论无此字段 */
-  url?: string
+  /** RESOURCE 目标的外链；文章/讨论或纯文件资源可为空 */
+  url?: string | null
 }
 
 /** 更新个人主页请求（PUT /users/me/profile-page；长度校验镜像后端契约） */
@@ -635,4 +662,261 @@ export interface ProfileReplyItem {
   issueTitle: string
   content: string
   createdAt: string
+}
+
+/* ============ 管理后台 · RAG 知识库（v13.0 阶段二，与后端 modules/rag 契约逐字对齐） ============ */
+
+export type RagSourceType =
+  | 'ARTICLE'
+  | 'ANNOUNCEMENT'
+  | 'ISSUE'
+  | 'ISSUE_REPLY'
+  | 'RESOURCE'
+  | 'ASSIGNMENT'
+
+export type RagVisibility = 'PUBLIC_ALL' | 'MEMBER_PLUS'
+
+export type RagSyncStatus = 'PENDING' | 'SYNCED' | 'FAILED' | 'DELETED'
+
+export interface RagHealthView {
+  driver: 'bailian' | 'none'
+  ok: boolean
+  detail: string
+  checkedAt: string
+}
+
+export interface RagStatusView {
+  driver: 'bailian' | 'none'
+  health: RagHealthView
+  counts: Record<RagSyncStatus, number>
+  pendingTasks: number
+  bySourceType: Record<RagSourceType, number>
+  rebuilding: boolean
+}
+
+export interface RagSyncRecordItem {
+  id: string
+  docKey: string
+  sourceType: RagSourceType
+  sourceId: string
+  visibility: RagVisibility
+  title: string
+  slug: string
+  chunkCount: number
+  syncStatus: RagSyncStatus
+  lastError: string | null
+  syncedAt: string | null
+  updatedAt: string
+}
+
+export interface RagRebuildResult {
+  enqueued: number
+  sourceTypes: RagSourceType[]
+}
+
+export interface RagTestSearchHit {
+  docKey: string
+  sourceType: RagSourceType
+  sourceId: string
+  slug: string
+  title: string
+  excerpt: string
+  score: number
+  visibility: RagVisibility
+  urlPath: string
+}
+
+export interface RagTestSearchResult {
+  role: Role
+  query: string
+  degraded: boolean
+  degradedReason: string | null
+  message: string | null
+  hits: RagTestSearchHit[]
+}
+
+/* ============ AI 助手与后台 AI 治理（v13.0 阶段三，与后端 modules/ai 逐字对齐） ============ */
+
+export type AiModelMode = 'general' | 'personal'
+
+export interface AiProviderPreset {
+  id: string
+  label: string
+  baseUrl: string
+  defaultModel: string
+}
+
+export interface AiCitation {
+  index: number
+  sourceType: string
+  sourceId: string
+  title: string
+  slug: string
+  urlPath: string
+  excerpt: string
+}
+
+export interface AiUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+}
+
+export interface AiQuotaSnapshot {
+  role: Role
+  preferredMode: AiModelMode
+  personalConfigured: boolean
+  personalEnabled: boolean
+  personalModel: string | null
+  generalConfigured: boolean
+  generalModel: string | null
+  dailyCallUsed: number
+  dailyCallLimit: number
+  dailyTokenUsed: number
+  dailyTokenLimit: number
+  globalCircuitOpen: boolean
+  globalCallUsed: number
+  globalCallLimit: number
+  globalTokenUsed: number
+  globalTokenLimit: number
+}
+
+export interface AiChatResult {
+  conversationId: string
+  messageId: string
+  reply: string
+  citations: AiCitation[]
+  model: string
+  modelMode: AiModelMode
+  usage: AiUsage
+  degradedRag: boolean
+  degradedRagMessage: string | null
+}
+
+export interface AiConversationSummary {
+  id: string
+  title: string
+  modelMode: AiModelMode
+  sourceContextType: string | null
+  sourceContextId: string | null
+  messageCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AiMessageItem {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  citations: AiCitation[]
+  model: string | null
+  modelMode: AiModelMode | null
+  totalTokens: number
+  createdAt: string
+}
+
+export interface AiConversationDetail extends AiConversationSummary {
+  messages: AiMessageItem[]
+}
+
+export interface AiUserConfig {
+  mode: AiModelMode
+  enabled: boolean
+  configured: boolean
+  apiKeyMasked: string | null
+  provider: string
+  baseUrl: string
+  model: string
+  temperature: number
+  maxTokens: number
+  presets: AiProviderPreset[]
+  updatedAt: string | null
+}
+
+export interface UpdateAiConfigRequest {
+  mode?: AiModelMode
+  enabled?: boolean
+  provider?: string
+  baseUrl?: string
+  apiKey?: string
+  clearApiKey?: boolean
+  model?: string
+  temperature?: number
+  maxTokens?: number
+}
+
+export interface TestAiConfigRequest {
+  provider?: string
+  baseUrl?: string
+  apiKey?: string
+  model: string
+}
+
+export interface TestAiConfigResult {
+  ok: boolean
+  model: string
+  latencyMs: number
+  replyPreview: string
+}
+
+export interface AiUsageDailyPoint {
+  date: string
+  calls: number
+  tokens: number
+  generalCalls: number
+  personalCalls: number
+}
+
+export interface AiUsageView {
+  days: number
+  totalCalls: number
+  totalTokens: number
+  generalCalls: number
+  personalCalls: number
+  byDay: AiUsageDailyPoint[]
+}
+
+export type ConfigurableAiRole = 'MEMBER' | 'ALUMNI' | 'WHEEL' | 'ADMIN'
+export type QuotaScopeKey = ConfigurableAiRole | 'GLOBAL'
+
+export interface QuotaLimitRule {
+  dailyCallLimit: number
+  dailyTokenLimit: number
+}
+
+export interface AdminAiQuotas {
+  roles: Record<QuotaScopeKey, QuotaLimitRule>
+  usedTodayByRole: Record<ConfigurableAiRole, { calls: number; tokens: number }>
+  globalToday: { calls: number; tokens: number; circuitOpen: boolean }
+  visitorDisabled: true
+}
+
+export interface UpdateAdminAiQuotasRequest {
+  roles?: Array<{ role: ConfigurableAiRole; dailyCallLimit: number; dailyTokenLimit: number }>
+  globalDailyCallLimit?: number
+  globalDailyTokenLimit?: number
+}
+
+export interface AdminAiStats {
+  generalConfigured: boolean
+  generalModel: string | null
+  globalCircuitOpen: boolean
+  today: {
+    calls: number
+    tokens: number
+    generalCalls: number
+    personalCalls: number
+    generalRatio: number
+    personalRatio: number
+  }
+  byRole: Record<ConfigurableAiRole, { calls: number; tokens: number }>
+  last7Days: Array<{
+    date: string
+    calls: number
+    tokens: number
+    generalCalls: number
+    personalCalls: number
+  }>
+  activePersonalConfigs: number
+  visitorDisabled: true
 }

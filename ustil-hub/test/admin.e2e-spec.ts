@@ -11,7 +11,7 @@ import { CRYPTO_MASTER_KEY, CryptoService } from '../src/common/crypto/crypto.se
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../src/common/guards/roles.guard';
 import { Role } from '../src/common/decorators/roles.decorator';
-import { AppConfig, configuration } from '../src/config/configuration';
+import { AppConfig, configuration, defaultAiConfig, defaultRagConfig } from '../src/config/configuration';
 import { UserStatus } from '../src/db/schema';
 import { AdminUsersController } from '../src/modules/admin/admin-users.controller';
 import { InviteCodesController } from '../src/modules/admin/invite-codes.controller';
@@ -56,6 +56,8 @@ const testConfig: AppConfig = {
     api: { secretId: '', secretKey: '', region: 'ap-guangzhou' },
     smtp: { host: '', port: 465, user: '', pass: '' },
   },
+  rag: defaultRagConfig,
+  ai: defaultAiConfig,
 };
 
 describe('管理后台接口（守卫 e2e 冒烟）', () => {

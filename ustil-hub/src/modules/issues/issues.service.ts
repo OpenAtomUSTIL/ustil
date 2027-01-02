@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { CurrentAuthUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/decorators/roles.decorator';
 import { Page } from '../../common/dto/page';
@@ -7,6 +7,7 @@ import { IssueStatus, TagTargetType } from '../../db/schema';
 import { insertWithUniqueSlug } from '../../common/utils/identifiers';
 import { AuditLogService } from '../audit/audit-log.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RagOutboxService } from '../rag/rag-outbox.service';
 import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
 import { UserPublic } from '../users/users.views';
@@ -34,6 +35,7 @@ export class IssuesService {
     private readonly tagsService: TagsService,
     private readonly notificationsService: NotificationsService,
     private readonly auditLogService: AuditLogService,
+    @Optional() private readonly ragOutbox?: RagOutboxService,
   ) {}
 
   private async usersByIds(ids: string[]): Promise<Map<string, UserPublic>> {
@@ -174,6 +176,7 @@ export class IssuesService {
       targetId: row.id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ISSUE', row.id);
     return this.detailOf(row, []);
   }
 
@@ -187,6 +190,7 @@ export class IssuesService {
       authorId: user.id,
       content: dto.content,
     });
+    void this.ragOutbox?.enqueueUpsert('ISSUE_REPLY', replyRow.id);
     const users = await this.usersByIds([user.id]);
     const author = users.get(user.id);
     if (!author) {
@@ -231,6 +235,7 @@ export class IssuesService {
       targetId: id,
       detail: { from: row.status, to: dto.status },
     });
+    void this.ragOutbox?.enqueueUpsert('ISSUE', id);
     return this.getDetail(id);
   }
 
@@ -242,6 +247,7 @@ export class IssuesService {
     if (!row) {
       throw new NotFoundException('问题不存在');
     }
+    const replies = await this.issuesRepository.findReplies(id);
     await this.issuesRepository.softDeleteIssue(id);
     await this.auditLogService.record({
       actor: user,
@@ -250,6 +256,10 @@ export class IssuesService {
       targetId: id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueBulk([
+      { sourceType: 'ISSUE', sourceId: id, action: 'DELETE' },
+      ...replies.map((r) => ({ sourceType: 'ISSUE_REPLY' as const, sourceId: r.id, action: 'DELETE' as const })),
+    ]);
   }
 
   async listDeletedIssues(
@@ -276,6 +286,11 @@ export class IssuesService {
       targetId: id,
       detail: { title: row.title },
     });
+    const replies = await this.issuesRepository.findReplies(id);
+    void this.ragOutbox?.enqueueBulk([
+      { sourceType: 'ISSUE', sourceId: id, action: 'UPSERT' },
+      ...replies.map((r) => ({ sourceType: 'ISSUE_REPLY' as const, sourceId: r.id, action: 'UPSERT' as const })),
+    ]);
   }
 
   // ===== 管理端评论（讨论回复） =====
@@ -332,6 +347,7 @@ export class IssuesService {
       targetId: id,
       detail: { issueId: row.issueId, content: row.content.slice(0, 200) },
     });
+    void this.ragOutbox?.enqueueDelete('ISSUE_REPLY', id);
   }
 
   // ===== 回收站 =====
@@ -374,5 +390,44 @@ export class IssuesService {
       targetId: id,
       detail: { issueId: row.issueId, content: row.content.slice(0, 200) },
     });
+    void this.ragOutbox?.enqueueUpsert('ISSUE_REPLY', id);
+  }
+
+  // ===== RAG 只读数据出口 =====
+
+  async findActiveRagIssueById(id: string): Promise<IssueRow | null> {
+    return this.issuesRepository.findById(id);
+  }
+
+  async findActiveRagIssuesByIds(ids: string[]): Promise<IssueRow[]> {
+    return this.issuesRepository.findActiveByIds(ids);
+  }
+
+  async listActiveRagIssues(limit: number, offset: number): Promise<IssueRow[]> {
+    return this.issuesRepository.listActiveIssues(limit, offset);
+  }
+
+  async findActiveRagReplyById(id: string): Promise<(ReplyRow & { issueSlug: string; issueTitle: string; issueDeletedAt: Date | null }) | null> {
+    return this.issuesRepository.findActiveReplyById(id);
+  }
+
+  async findActiveRagRepliesByIds(ids: string[]): Promise<Array<ReplyRow & { issueSlug: string; issueTitle: string; issueDeletedAt: Date | null }>> {
+    return this.issuesRepository.findActiveRepliesByIds(ids);
+  }
+
+  async listActiveRagReplies(limit: number, offset: number): Promise<Array<ReplyRow & { issueSlug: string; issueTitle: string }>> {
+    return this.issuesRepository.listActiveReplies(limit, offset);
+  }
+
+  async getTagsByIssueId(id: string): Promise<string[]> {
+    const map = await this.tagsService.getNamesByTargets(TagTargetType.ISSUE, [id]);
+    return map.get(id) ?? [];
+  }
+
+  /** AI 助手上下文感知：仅返回可见讨论的标题与正文摘要（排除软删） */
+  async findVisibleContextForAi(id: string): Promise<{ title: string; content: string } | null> {
+    const row = await this.issuesRepository.findByIdOrSlug(id);
+    if (!row || row.deletedAt !== null) return null;
+    return { title: row.title, content: row.content.slice(0, 3000) };
   }
 }

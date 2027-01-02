@@ -9,8 +9,10 @@ import { useToastStore } from '@/stores/toast'
 import { formatDateTime } from '@/utils/format'
 import { downloadAttachmentFile } from '@/utils/download'
 import BasePagination from '@/components/BasePagination.vue'
+import ContentLayout from '@/components/layout/ContentLayout.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 
 const router = useRouter()
 const toast = useToastStore()
@@ -59,55 +61,52 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="container">
-    <div class="layout single">
-      <main>
-        <div class="section-head">
-          <h2>我的作业提交</h2>
-          <span class="hint">共 {{ total }} 条</span>
-        </div>
+  <ContentLayout variant="single">
+    <PageHeader title="我的作业提交" :count-label="`共 ${total} 条`" subtitle="查看历次作业提交记录与附件。">
+      <template #actions>
+        <RouterLink class="btn btn-secondary" :to="{ name: 'assignments' }">浏览全部作业</RouterLink>
+      </template>
+    </PageHeader>
 
-        <LoadingState v-if="loading" />
-        <EmptyState v-else-if="error" title="加载失败" :hint="error">
-          <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
-        </EmptyState>
-        <EmptyState v-else-if="items.length === 0" title="还没有提交过作业" hint="去作业详情页提交，提交记录会出现在这里。">
-          <RouterLink class="btn btn-clay" :to="{ name: 'assignments' }">去看作业</RouterLink>
-        </EmptyState>
-        <div v-else class="topic-list">
-          <div v-for="item in items" :key="item.id" class="topic-card">
-            <h3>
-              <RouterLink :to="{ name: 'assignment-detail', params: { id: contentPathId({ id: item.assignmentId, slug: item.assignmentSlug }) } }">
-                {{ item.assignmentTitle }}
-              </RouterLink>
-            </h3>
-            <div class="tc-meta">
-              <span class="num">截止 {{ formatDateTime(item.deadlineAt) }}</span>
-              <span class="num">最近提交 {{ formatDateTime(item.updatedAt) }}</span>
-            </div>
-            <div class="row-actions">
-              <span v-if="item.attachment" class="file-line">
-                {{ item.attachment.fileName }}
-                <button class="btn btn-ghost btn-sm" type="button" @click="downloadOf(item)">下载</button>
-              </span>
-              <span v-else class="hint">无附件</span>
-              <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'assignment-detail', params: { id: contentPathId({ id: item.assignmentId, slug: item.assignmentSlug }) } }">
-                去提交 / 重新提交
-              </RouterLink>
-            </div>
-          </div>
+    <LoadingState v-if="loading" />
+    <EmptyState v-else-if="error" title="加载失败" :hint="error">
+      <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
+    </EmptyState>
+    <EmptyState v-else-if="items.length === 0" title="还没有提交过作业" hint="去作业详情页提交，提交记录会出现在这里。">
+      <RouterLink class="btn btn-clay" :to="{ name: 'assignments' }">去看作业</RouterLink>
+    </EmptyState>
+    <div v-else class="topic-list">
+      <div v-for="item in items" :key="item.id" class="topic-card">
+        <h3>
+          <RouterLink :to="{ name: 'assignment-detail', params: { id: contentPathId({ id: item.assignmentId, slug: item.assignmentSlug }) } }">
+            {{ item.assignmentTitle }}
+          </RouterLink>
+        </h3>
+        <div class="tc-meta">
+          <span class="num">截止 {{ formatDateTime(item.deadlineAt) }}</span>
+          <span class="num">最近提交 {{ formatDateTime(item.updatedAt) }}</span>
         </div>
-
-        <BasePagination
-          v-if="!loading && !error && total > 0"
-          :page="page"
-          :page-size="pageSize"
-          :total="total"
-          @change="changePage"
-        />
-      </main>
+        <div class="row-actions">
+          <span v-if="item.attachment" class="file-line">
+            {{ item.attachment.fileName }}
+            <button class="btn btn-ghost btn-sm" type="button" @click="downloadOf(item)">下载</button>
+          </span>
+          <span v-else class="hint">无附件</span>
+          <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'assignment-detail', params: { id: contentPathId({ id: item.assignmentId, slug: item.assignmentSlug }) } }">
+            去提交 / 重新提交
+          </RouterLink>
+        </div>
+      </div>
     </div>
-  </div>
+
+    <BasePagination
+      v-if="!loading && !error && total > 0"
+      :page="page"
+      :page-size="pageSize"
+      :total="total"
+      @change="changePage"
+    />
+  </ContentLayout>
 </template>
 
 <style scoped>

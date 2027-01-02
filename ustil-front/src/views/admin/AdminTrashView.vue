@@ -4,11 +4,14 @@ import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
 import type { Page, TrashItem, TrashType } from '@/api/types'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
+import { useToastStore } from '@/stores/toast'
+import { formatDateTime } from '@/utils/format'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import { useToastStore } from '@/stores/toast'
-import { formatDateTime } from '@/utils/format'
 
 const TYPE_TABS: { value: TrashType; label: string }[] = [
   { value: 'ARTICLE', label: '文章' },
@@ -26,12 +29,17 @@ const pageSize = 20
 const data = ref<Page<TrashItem> | null>(null)
 const loading = ref(true)
 const error = ref('')
-
 const restoringId = ref<string | null>(null)
 
 const toast = useToastStore()
+const summary = useAdminSummaryStore()
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<TrashItem>[] = [
+  { key: 'title', label: '标题', primary: true, format: (i) => i.title || '—' },
+  { key: 'deletedAt', label: '删除时间', format: (i) => formatDateTime(i.deletedAt) },
+  { key: 'summary', label: '摘要', secondary: true, format: (i) => i.summary ?? '—' },
+]
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -79,6 +87,7 @@ async function restore(item: TrashItem): Promise<void> {
     await adminApi.restoreTrash(item.type, item.id)
     toast.show('已恢复')
     await load()
+    void summary.refresh(true)
   } catch (err) {
     toast.show(describeError(err))
   } finally {
@@ -91,12 +100,9 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>回收站</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 条</span>
-    </div>
+    <AdminPageHeader title="回收站" :count-label="data ? `共 ${data.total} 条` : ''" />
 
-    <div class="admin-filters" role="tablist" aria-label="回收站类型">
+    <div class="filter-bar" role="tablist" aria-label="回收站类型">
       <button
         v-for="tab in TYPE_TABS"
         :key="tab.value"
@@ -118,52 +124,48 @@ onMounted(load)
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="回收站为空" hint="被删除的内容会先移入这里，可随时恢复" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>标题</th>
-            <th>摘要</th>
-            <th>删除时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in data.items" :key="`${item.type}-${item.id}`">
-            <td class="title-cell" :title="item.title">{{ item.title || '—' }}</td>
-            <td class="summary-cell" :title="item.summary ?? ''">{{ item.summary ?? '—' }}</td>
-            <td>{{ formatDateTime(item.deletedAt) }}</td>
-            <td>
-              <button
-                class="btn btn-sm btn-secondary"
-                type="button"
-                :disabled="restoringId === item.id"
-                @click="restore(item)"
-              >
-                {{ restoringId === item.id ? '恢复中…' : '恢复' }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(item) => `${item.type}-${item.id}`"
+      :has-actions="true"
+      detail-title="回收站条目详情"
+    >
+      <template #cell-title="{ row }">
+        <span class="title-cell" :title="row.title">{{ row.title || '—' }}</span>
+      </template>
 
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+      <template #cell-summary="{ row }">
+        <span class="summary-cell" :title="row.summary ?? ''">{{ row.summary ?? '—' }}</span>
+      </template>
+
+      <template #actions="{ row }">
+        <button
+          class="btn btn-sm btn-secondary"
+          type="button"
+          :disabled="restoringId === row.id"
+          @click="restore(row)"
+        >
+          {{ restoringId === row.id ? '恢复中…' : '恢复' }}
+        </button>
+      </template>
+
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
   </div>
 </template>
 
 <style scoped>
-/* 业务独有：标题/摘要单元格截断（全局 .admin-table td 为 nowrap 不截断） */
 .title-cell {
-  max-width: 18rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: var(--fw-medium);
+  color: var(--ink);
 }
 
 .summary-cell {
-  max-width: 22rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 </style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* 公告管理：列表 + 新建/编辑表单（AnnouncementForm）+ 删除确认 */
-import { onMounted, ref } from 'vue'
+/* 公告管理：列表 + 右侧抽屉新建/编辑表单（AdminDrawer）+ 自适应表格 */
+import { computed, onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { announcementsApi } from '@/api/request'
 import type {
@@ -9,14 +9,21 @@ import type {
   AnnouncementUpdateRequest,
   Page,
 } from '@/api/types'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
+import { useToastStore } from '@/stores/toast'
+import { contentPathId } from '@/utils/content-path'
+import { formatDateTime } from '@/utils/format'
+import AdminDrawer from '@/components/admin/AdminDrawer.vue'
+import AdminMoreMenu, { type MoreAction } from '@/components/admin/AdminMoreMenu.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import AnnouncementForm from '@/components/AnnouncementForm.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import { useToastStore } from '@/stores/toast'
-import { formatDateTime } from '@/utils/format'
 
 const toast = useToastStore()
+const summary = useAdminSummaryStore()
 
 const data = ref<Page<AnnouncementItem> | null>(null)
 const loading = ref(true)
@@ -31,7 +38,20 @@ const formError = ref('')
 const confirmDeleteId = ref<string | null>(null)
 const deleting = ref(false)
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<AnnouncementItem>[] = [
+  { key: 'title', label: '标题', primary: true, format: (i) => i.title },
+  { key: 'pinned', label: '置顶', format: (i) => (i.pinned ? '置顶' : '普通') },
+  { key: 'authorName', label: '作者', format: (i) => i.authorName },
+  { key: 'createdAt', label: '创建时间', secondary: true, format: (i) => formatDateTime(i.createdAt) },
+  { key: 'updatedAt', label: '更新时间', secondary: true, format: (i) => formatDateTime(i.updatedAt) },
+]
+
+const formInitial = computed(() =>
+  editing.value
+    ? { title: editing.value.title, content: editing.value.content, pinned: editing.value.pinned }
+    : undefined,
+)
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -89,8 +109,8 @@ async function submitForm(
     }
     closeForm()
     await load()
+    void summary.refresh(true)
   } catch (err) {
-    // 保存失败保留输入，只展示原因
     formError.value = describeError(err)
   } finally {
     saving.value = false
@@ -106,6 +126,7 @@ async function remove(id: string): Promise<void> {
     confirmDeleteId.value = null
     if (data.value && data.value.items.length === 1 && page.value > 1) page.value -= 1
     await load()
+    void summary.refresh(true)
   } catch (err) {
     confirmDeleteId.value = null
     toast.show(describeError(err))
@@ -114,94 +135,87 @@ async function remove(id: string): Promise<void> {
   }
 }
 
+function onMore(item: AnnouncementItem, key: string): void {
+  if (key === 'delete') confirmDeleteId.value = item.id
+}
+
+const rowMore: MoreAction[] = [{ key: 'delete', label: '移入回收站', danger: true }]
+
 onMounted(load)
 </script>
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>公告管理</h2>
-      <button v-if="!formOpen" class="btn btn-clay" type="button" @click="openCreate">新建公告</button>
-    </div>
-
-    <AnnouncementForm
-      v-if="formOpen"
-      class="inline-form"
-      :mode="editing ? 'edit' : 'create'"
-      :initial="editing ? { title: editing.title, content: editing.content, pinned: editing.pinned } : undefined"
-      :busy="saving"
-      :error="formError"
-      @submit="submitForm"
-      @cancel="closeForm"
-    />
+    <AdminPageHeader title="公告管理" :count-label="data ? `共 ${data.total} 条` : ''">
+      <template #actions>
+        <button class="btn btn-clay btn-sm" type="button" @click="openCreate">新建公告</button>
+      </template>
+    </AdminPageHeader>
 
     <div v-if="error" class="form-error">{{ error }}</div>
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="还没有公告" hint="点击右上角「新建公告」发布第一条。" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>标题</th>
-            <th>置顶</th>
-            <th>作者</th>
-            <th>创建时间</th>
-            <th>更新时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in data.items" :key="item.id">
-            <td>
-              <RouterLink class="title-link" :to="{ name: 'announcement-detail', params: { id: item.id } }">
-                {{ item.title }}
-              </RouterLink>
-            </td>
-            <td>
-              <span class="badge" :class="item.pinned ? 'badge-state-open' : 'badge-closed'">
-                {{ item.pinned ? '置顶' : '普通' }}
-              </span>
-            </td>
-            <td>{{ item.authorName }}</td>
-            <td>{{ formatDateTime(item.createdAt) }}</td>
-            <td>{{ formatDateTime(item.updatedAt) }}</td>
-            <td>
-              <div class="ops">
-                <button class="btn btn-sm btn-secondary" type="button" @click="openEdit(item)">编辑</button>
-                <template v-if="confirmDeleteId === item.id">
-                  <button class="btn btn-sm btn-danger" type="button" :disabled="deleting" @click="remove(item.id)">
-                    {{ deleting ? '删除中…' : '确认删除？' }}
-                  </button>
-                  <button class="btn btn-sm btn-ghost" type="button" :disabled="deleting" @click="confirmDeleteId = null">
-                    取消
-                  </button>
-                  <span class="rm-hint">删除后可在后台回收站恢复</span>
-                </template>
-                <button v-else class="btn btn-sm btn-ghost" type="button" @click="confirmDeleteId = item.id">
-                  删除
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(i) => i.id"
+      :has-actions="true"
+      detail-title="公告详情"
+    >
+      <template #cell-title="{ row }">
+        <RouterLink class="title-link" :to="{ name: 'announcement-detail', params: { id: contentPathId(row) } }">
+          {{ row.title }}
+        </RouterLink>
+      </template>
 
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+      <template #cell-pinned="{ row }">
+        <span class="badge" :class="row.pinned ? 'badge-state-open' : 'badge-closed'">
+          {{ row.pinned ? '置顶' : '普通' }}
+        </span>
+      </template>
+
+      <template #actions="{ row }">
+        <template v-if="confirmDeleteId === row.id">
+          <button class="btn btn-sm btn-danger" type="button" :disabled="deleting" @click="remove(row.id)">
+            {{ deleting ? '删除中…' : '确认删除' }}
+          </button>
+          <button class="btn btn-sm btn-ghost" type="button" :disabled="deleting" @click="confirmDeleteId = null">
+            取消
+          </button>
+        </template>
+        <template v-else>
+          <button class="btn btn-sm btn-secondary" type="button" @click="openEdit(row)">编辑</button>
+          <AdminMoreMenu :actions="rowMore" @select="(key) => onMore(row, key)" />
+        </template>
+      </template>
+
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
+
+    <!-- 右侧抽屉：新建/编辑公告 -->
+    <AdminDrawer
+      v-if="formOpen"
+      :title="editing ? '编辑公告' : '新建公告'"
+      wide
+      @close="closeForm"
+    >
+      <AnnouncementForm
+        :mode="editing ? 'edit' : 'create'"
+        :initial="formInitial"
+        :busy="saving"
+        :error="formError"
+        @submit="submitForm"
+        @cancel="closeForm"
+      />
+    </AdminDrawer>
   </div>
 </template>
 
 <style scoped>
-/* 业务独有：内嵌新建/编辑表单卡片 */
-.inline-form {
-  margin-bottom: 1.75rem;
-  padding: 1.35rem;
-  background: var(--bg-raised);
-  border: var(--bw-sm) solid var(--border);
-  border-radius: var(--br-16);
-}
-
 .title-link {
   font-weight: var(--fw-medium);
   color: var(--ink);
@@ -211,12 +225,5 @@ onMounted(load)
   color: var(--clay-dark);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-@media (max-width: 480px) {
-  /* 窄屏卡片内边距收窄（对齐全站 480px 档卡片口径） */
-  .inline-form {
-    padding: 1.05rem 1.1rem;
-  }
 }
 </style>

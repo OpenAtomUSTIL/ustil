@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { StorageModule } from '../storage/storage.module';
 import { TagsModule } from '../tags/tags.module';
 import { UsersModule } from '../users/users.module';
 import { ResourcesController } from './resources.controller';
@@ -7,7 +9,7 @@ import { ResourcesRepository } from './resources.repository';
 import { ResourcesService } from './resources.service';
 
 @Module({
-  imports: [UsersModule, TagsModule, AuditModule],
+  imports: [UsersModule, TagsModule, AuditModule, StorageModule, NotificationsModule],
   controllers: [ResourcesController],
   providers: [ResourcesRepository, ResourcesService],
   exports: [ResourcesService],

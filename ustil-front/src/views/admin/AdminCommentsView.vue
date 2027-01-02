@@ -4,12 +4,18 @@ import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
 import type { CommentItem, Page } from '@/api/types'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
+import { useToastStore } from '@/stores/toast'
+import { contentPathId } from '@/utils/content-path'
+import { formatDateTime } from '@/utils/format'
+import { KEYWORD_MAX } from '@/utils/limits'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminMoreMenu, { type MoreAction } from '@/components/admin/AdminMoreMenu.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import { useToastStore } from '@/stores/toast'
-import { formatDateTime } from '@/utils/format'
-import { KEYWORD_MAX } from '@/utils/limits'
 
 const keywordFilter = ref('')
 const page = ref(1)
@@ -23,8 +29,18 @@ const confirmDeleteId = ref<string | null>(null)
 const deleting = ref(false)
 
 const toast = useToastStore()
+const summary = useAdminSummaryStore()
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<CommentItem>[] = [
+  { key: 'issueTitle', label: '讨论标题', primary: true, format: (i) => i.issueTitle },
+  { key: 'status', label: '状态', format: (i) => (i.deletedAt ? '已删除' : '正常') },
+  { key: 'authorName', label: '作者', format: (i) => i.authorName },
+  { key: 'createdAt', label: '时间', format: (i) => formatDateTime(i.createdAt) },
+  { key: 'content', label: '内容摘要', secondary: true, format: (i) => i.content },
+]
+
+const deleteAction: MoreAction[] = [{ key: 'delete', label: '移入回收站', danger: true }]
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -76,6 +92,7 @@ async function remove(item: CommentItem): Promise<void> {
     toast.show('已移入回收站')
     confirmDeleteId.value = null
     await load()
+    void summary.refresh(true)
   } catch (err) {
     toast.show(describeError(err))
     confirmDeleteId.value = null
@@ -84,29 +101,30 @@ async function remove(item: CommentItem): Promise<void> {
   }
 }
 
+function onMore(item: CommentItem, key: string): void {
+  if (key === 'delete') confirmDeleteId.value = item.id
+}
+
 onMounted(load)
 </script>
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>评论管理</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 条</span>
-    </div>
+    <AdminPageHeader title="评论管理" :count-label="data ? `共 ${data.total} 条` : ''" />
 
-    <form class="admin-filters" role="search" @submit.prevent="search">
-      <div class="field">
-        <input
-          v-model="keywordFilter"
-          type="search"
-          placeholder="内容 / 作者 / 讨论标题"
-          aria-label="关键词"
-          :maxlength="KEYWORD_MAX"
-        >
-      </div>
-      <button class="btn btn-secondary" type="submit">搜索</button>
-      <button class="btn btn-ghost" type="button" @click="reset">重置</button>
-    </form>
+    <AdminFilterBar @submit="search">
+      <input
+        v-model="keywordFilter"
+        type="search"
+        placeholder="内容 / 作者 / 讨论标题"
+        aria-label="关键词"
+        :maxlength="KEYWORD_MAX"
+      >
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">搜索</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="reset">重置</button>
+      </template>
+    </AdminFilterBar>
 
     <div v-if="error" class="state-box">
       <p class="form-error">{{ error }}</p>
@@ -115,98 +133,69 @@ onMounted(load)
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="没有匹配的评论" hint="换个筛选条件试试" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>讨论标题</th>
-            <th>作者</th>
-            <th>内容摘要</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in data.items" :key="item.id">
-            <td>{{ formatDateTime(item.createdAt) }}</td>
-            <td>
-              <RouterLink class="issue-link" :to="{ name: 'issue-detail', params: { id: item.issueId } }">
-                {{ item.issueTitle }}
-              </RouterLink>
-            </td>
-            <td>{{ item.authorName }}</td>
-            <td class="content-cell" :title="item.content">{{ item.content }}</td>
-            <td>
-              <span class="badge" :class="item.deletedAt ? 'badge-error' : 'badge-mineral'">
-                {{ item.deletedAt ? '已删除' : '正常' }}
-              </span>
-            </td>
-            <td>
-              <template v-if="item.deletedAt">
-                <span class="muted">已移入回收站</span>
-              </template>
-              <template v-else-if="confirmDeleteId === item.id">
-                <button
-                  class="btn btn-sm btn-danger"
-                  type="button"
-                  :disabled="deleting"
-                  @click="remove(item)"
-                >
-                  {{ deleting ? '删除中…' : '确认删除？' }}
-                </button>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  :disabled="deleting"
-                  @click="confirmDeleteId = null"
-                >
-                  取消
-                </button>
-              </template>
-              <button
-                v-else
-                class="btn btn-sm btn-ghost"
-                type="button"
-                title="删除后可在后台回收站恢复"
-                @click="confirmDeleteId = item.id"
-              >
-                删除
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(item) => item.id"
+      :has-actions="true"
+      detail-title="评论详情"
+    >
+      <template #cell-issueTitle="{ row }">
+        <RouterLink class="issue-link" :to="{ name: 'issue-detail', params: { id: contentPathId({ id: row.issueId, slug: row.issueId }) } }">
+          {{ row.issueTitle }}
+        </RouterLink>
+      </template>
 
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+      <template #cell-content="{ row }">
+        <span class="content-cell" :title="row.content">{{ row.content }}</span>
+      </template>
+
+      <template #cell-status="{ row }">
+        <span class="badge" :class="row.deletedAt ? 'badge-error' : 'badge-mineral'">
+          {{ row.deletedAt ? '已删除' : '正常' }}
+        </span>
+      </template>
+
+      <template #actions="{ row }">
+        <template v-if="row.deletedAt">
+          <span class="muted">已移入回收站</span>
+        </template>
+        <template v-else-if="confirmDeleteId === row.id">
+          <button class="btn btn-sm btn-danger" type="button" :disabled="deleting" @click="remove(row)">
+            {{ deleting ? '删除中…' : '确认删除' }}
+          </button>
+          <button class="btn btn-sm btn-ghost" type="button" :disabled="deleting" @click="confirmDeleteId = null">
+            取消
+          </button>
+        </template>
+        <AdminMoreMenu v-else :actions="deleteAction" @select="(key) => onMore(row, key)" />
+      </template>
+
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
   </div>
 </template>
 
 <style scoped>
-/* 业务独有：讨论标题链接截断 */
 .issue-link {
   color: var(--ink);
-  max-width: 16rem;
-  display: inline-block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
+  font-weight: var(--fw-medium);
 }
 
 .issue-link:hover {
   color: var(--clay);
 }
 
-/* 业务独有：内容摘要单元格截断 */
 .content-cell {
-  max-width: 22rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 
 .muted {
   color: var(--ink-faint);
+  font-size: var(--fs-small);
 }
 </style>

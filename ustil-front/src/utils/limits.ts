@@ -13,6 +13,7 @@ export const INVITE_CODE_MAX = 64
 export const TAG_MAX = 30
 export const TAGS_MAX = 10
 export const RESOURCE_URL_MAX = 2048
+export const RESOURCE_DESCRIPTION_MAX = 4000
 export const COMPANY_MAX = 100
 export const LOCATION_MAX = 100
 export const LINK_MAX = 200

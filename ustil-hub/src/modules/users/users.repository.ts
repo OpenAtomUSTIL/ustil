@@ -493,8 +493,51 @@ export class UsersRepository {
     const rows = await db
       .select({ id: users.id })
       .from(users)
-      .where(inArray(users.role, roles));
+      .where(and(inArray(users.role, roles), eq(users.status, 'ACTIVE')));
     return rows.map((row) => row.id);
+  }
+
+  /** 查询某用户名下会随删号一并硬删的内容 ID（供 RAG 出站清理脏索引） */
+  async findAuthoredContentIds(userId: string): Promise<{
+    articleIds: string[];
+    announcementIds: string[];
+    resourceIds: string[];
+    issueIds: string[];
+    replyIds: string[];
+    deletedAssignmentIds: string[];
+  }> {
+    const [artRows, annRows, resRows, issRows, repRows, asgRows, reassignedAsgRows] = await Promise.all([
+      db.select({ id: articles.id }).from(articles).where(eq(articles.authorId, userId)),
+      db.select({ id: announcements.id }).from(announcements).where(eq(announcements.authorId, userId)),
+      db.select({ id: resources.id }).from(resources).where(eq(resources.creatorId, userId)),
+      db.select({ id: issues.id }).from(issues).where(eq(issues.authorId, userId)),
+      db.select({ id: issueReplies.id }).from(issueReplies).where(eq(issueReplies.authorId, userId)),
+      db.select({ id: assignments.id }).from(assignments).where(eq(assignments.publisherId, userId)),
+      db
+        .select({ id: assignments.id })
+        .from(assignments)
+        .innerJoin(assignmentSubmissions, eq(assignmentSubmissions.assignmentId, assignments.id))
+        .where(and(eq(assignments.publisherId, userId), ne(assignmentSubmissions.submitterId, userId))),
+    ]);
+    const reassignedSet = new Set(reassignedAsgRows.map((r) => r.id));
+    return {
+      articleIds: artRows.map((r) => r.id),
+      announcementIds: annRows.map((r) => r.id),
+      resourceIds: resRows.map((r) => r.id),
+      issueIds: issRows.map((r) => r.id),
+      replyIds: repRows.map((r) => r.id),
+      deletedAssignmentIds: asgRows.map((r) => r.id).filter((id) => !reassignedSet.has(id)),
+    };
+  }
+
+  /** 返回指定 ID 中状态为 ACTIVE 的用户 ID 集合（RAG 二次校验排除封禁作者） */
+  async findActiveUserIdsByIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.id, ids), eq(users.status, 'ACTIVE')));
+    return new Set(rows.map((r) => r.id));
   }
 
   // 在线状态：原生参数化 SQL 更新，避免触发 updatedAt 的 $onUpdateFn
@@ -679,7 +722,7 @@ export class UsersRepository {
         .groupBy(subDay),
       db.select({ date: resDay, count: sql<number>`count(*)::int` })
         .from(resources)
-        .where(and(eq(resources.creatorId, userId), isNull(resources.deletedAt), gte(resources.createdAt, since)))
+        .where(and(eq(resources.creatorId, userId), isNull(resources.deletedAt), eq(resources.status, 'PUBLISHED'), gte(resources.createdAt, since)))
         .groupBy(resDay),
     ]);
 
@@ -730,9 +773,9 @@ export class UsersRepository {
       const rows = await db
         .select({ id: resources.id, slug: resources.slug, title: resources.title, url: resources.url, ownerId: resources.creatorId })
         .from(resources)
-        .where(and(inArray(resources.id, resourceIds), isNull(resources.deletedAt)));
+        .where(and(inArray(resources.id, resourceIds), isNull(resources.deletedAt), eq(resources.status, 'PUBLISHED')));
       for (const r of rows) {
-        result.push({ type: 'RESOURCE', id: r.id, slug: r.slug, title: r.title, url: r.url, ownerId: r.ownerId });
+        result.push({ type: 'RESOURCE', id: r.id, slug: r.slug, title: r.title, url: r.url ?? undefined, ownerId: r.ownerId });
       }
     }
 

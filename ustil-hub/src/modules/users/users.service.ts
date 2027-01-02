@@ -1,5 +1,5 @@
 import { Database, type DatabaseTransaction } from '../../db';
-import { Inject, Injectable, Logger, BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, Logger, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { verify } from 'argon2';
 import { isEmail, isMobilePhone } from 'class-validator';
 import { Role } from '../../common/decorators/roles.decorator';
@@ -9,12 +9,13 @@ import { CryptoService } from '../../common/crypto/crypto.service';
 import { isUuid, USERNAME_RE, uniqueUsername } from '../../common/utils/identifiers';
 import { requireRole } from '../../common/permissions';
 import { REFRESH_TOKEN_STORE, RefreshTokenStore } from '../../db/redis';
-import { TagTargetType, UserStatus } from '../../db/schema';
+import { RagSourceType, TagTargetType, UserStatus } from '../../db/schema';
 import { AuditLogService } from '../audit/audit-log.service';
 import { CaptchaService } from '../captcha/captcha.service';
 import { EmailCodeService } from '../mail/email-code.service';
 import { MailRecipient } from '../mail/mail.types';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RagOutboxService } from '../rag/rag-outbox.service';
 import { UploadsService, UploadedFileInput } from '../storage/uploads.service';
 import { TagsService } from '../tags/tags.service';
 import { ChangeIdentifierDto } from './dto/change-identifier.dto';
@@ -66,6 +67,7 @@ export class UsersService {
     private readonly emailCodeService: EmailCodeService,
     private readonly tagsService: TagsService,
     @Inject(REFRESH_TOKEN_STORE) private readonly refreshStore: RefreshTokenStore,
+    @Optional() private readonly ragOutbox?: RagOutboxService,
   ) {}
 
   /** 解密行内信封字段（v10.0）：行缺 cryptoId（回填前）或 token 校验失败一律返回 null，视图优雅降级 */
@@ -549,9 +551,21 @@ export class UsersService {
       throw new ForbiddenException('仅可剔除学习成员或临时访客');
     }
     await this.refreshStore.revokeAll(row.id);
+    const authored = this.ragOutbox ? await this.usersRepository.findAuthoredContentIds(row.id) : null;
     // taggings/名下内容清理已并入 deleteById 单事务 purge（v8.0 修复 RESTRICT 500）
     const deleted = await this.usersRepository.deleteById(row.id, actor.id);
     if (!deleted) throw new ConflictException('用户角色已变化，请刷新后重试');
+    if (authored && this.ragOutbox) {
+      const deleteTasks: Array<{ sourceType: RagSourceType; sourceId: string; action: 'DELETE' }> = [
+        ...authored.articleIds.map((sourceId) => ({ sourceType: 'ARTICLE' as const, sourceId, action: 'DELETE' as const })),
+        ...authored.announcementIds.map((sourceId) => ({ sourceType: 'ANNOUNCEMENT' as const, sourceId, action: 'DELETE' as const })),
+        ...authored.resourceIds.map((sourceId) => ({ sourceType: 'RESOURCE' as const, sourceId, action: 'DELETE' as const })),
+        ...authored.issueIds.map((sourceId) => ({ sourceType: 'ISSUE' as const, sourceId, action: 'DELETE' as const })),
+        ...authored.replyIds.map((sourceId) => ({ sourceType: 'ISSUE_REPLY' as const, sourceId, action: 'DELETE' as const })),
+        ...authored.deletedAssignmentIds.map((sourceId) => ({ sourceType: 'ASSIGNMENT' as const, sourceId, action: 'DELETE' as const })),
+      ];
+      void this.ragOutbox.enqueueBulk(deleteTasks);
+    }
     void this.uploadsService.flushPendingFileDeletions(25).catch(() => {
       this.logger.warn('File cleanup will retry in scheduled task');
     });
@@ -652,6 +666,23 @@ export class UsersService {
   /** 指定角色全体用户 id（发布作业通知用） */
   async listUserIdsByRoles(roles: Role[]): Promise<string[]> {
     return this.usersRepository.listIdsByRoles(roles as UserRow['role'][]);
+  }
+
+  /** 返回指定 ID 中处于 ACTIVE 状态的用户集合（RAG 索引与检索二次校验用，排除封禁作者） */
+  async getActiveUserIdsByIds(ids: string[]): Promise<Set<string>> {
+    return this.usersRepository.findActiveUserIdsByIds(ids);
+  }
+
+  /** 返回指定用户 ID 集合的公开昵称映射（仅 nickname/username，不含任何 PII） */
+  async getPublicNicknamesByIds(ids: string[]): Promise<Map<string, string>> {
+    const map = await this.getPublicByIds(ids);
+    return new Map([...map.entries()].map(([id, user]) => [id, user.nickname]));
+  }
+
+  /** 返回用户的 cryptoId（v10.0 信封加密寻址用，如个人 AI API Key 加密入库） */
+  async getCryptoId(userId: string): Promise<string | null> {
+    const row = await this.usersRepository.findById(userId);
+    return row?.cryptoId ?? null;
   }
 
   async countVisitorsCreatedBefore(before: Date): Promise<number> {

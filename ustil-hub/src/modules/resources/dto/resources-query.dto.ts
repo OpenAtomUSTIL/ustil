@@ -2,9 +2,21 @@ import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { ResourceCategory } from '../../../db/schema';
 
+export const RESOURCE_CATEGORIES: ResourceCategory[] = [
+  'ROADMAP',
+  'TUTORIAL',
+  'GITHUB',
+  'COMPETITION',
+  'DOCUMENT',
+  'EBOOK',
+  'EXAM',
+  'TOOL',
+  'OTHER',
+];
+
 export class ResourcesQueryDto extends PaginationQueryDto {
   @IsOptional()
-  @IsIn(['GITHUB', 'EXAM', 'EBOOK', 'DOCUMENT', 'OTHER'], { message: 'category 取值非法' })
+  @IsIn(RESOURCE_CATEGORIES, { message: 'category 取值非法' })
   category?: ResourceCategory;
 
   @IsOptional()
@@ -22,4 +34,8 @@ export class ResourcesQueryDto extends PaginationQueryDto {
   @IsString({ message: 'tag 必须是字符串' })
   @MaxLength(30, { message: 'tag 过长' })
   tag?: string;
+
+  @IsOptional()
+  @IsIn(['latest', 'oldest', 'title'], { message: 'sort 取值非法' })
+  sort?: 'latest' | 'oldest' | 'title';
 }

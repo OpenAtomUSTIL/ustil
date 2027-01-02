@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { type SQL, and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { authorIdsMatchingKeyword } from '../../db/keyword-search';
-import { ResourceCategory, resources } from '../../db/schema';
+import { ResourceCategory, ResourceStatus, resources } from '../../db/schema';
 import { isUuid } from '../../common/utils/identifiers';
 
 export type ResourceRow = typeof resources.$inferSelect;
@@ -17,10 +17,15 @@ export class ResourcesRepository {
       keyword?: string;
       creatorId?: string;
       tagTargetIds?: string[];
+      status?: ResourceStatus;
+      sort?: 'latest' | 'oldest' | 'title';
     },
   ): Promise<{ rows: ResourceRow[]; total: number }> {
     // 普通查询一律排除软删行
     const conditions: (SQL | undefined)[] = [isNull(resources.deletedAt)];
+    if (filters.status) {
+      conditions.push(eq(resources.status, filters.status));
+    }
     if (filters.category) {
       conditions.push(eq(resources.category, filters.category));
     }
@@ -46,11 +51,23 @@ export class ResourcesRepository {
       conditions.push(inArray(resources.id, filters.tagTargetIds));
     }
     const where = and(...conditions);
+
+    // 置顶资源始终优先（置顶内按 pinnedAt desc），其余按 sort 排序
+    const pinnedOrder = [desc(resources.pinned), desc(resources.pinnedAt)];
+    let secondaryOrder;
+    if (filters.sort === 'oldest') {
+      secondaryOrder = [asc(resources.createdAt)];
+    } else if (filters.sort === 'title') {
+      secondaryOrder = [asc(resources.title)];
+    } else {
+      secondaryOrder = [desc(resources.createdAt)];
+    }
+
     const rows = await db
       .select()
       .from(resources)
       .where(where)
-      .orderBy(desc(resources.createdAt))
+      .orderBy(...pinnedOrder, ...secondaryOrder)
       .limit(pageSize)
       .offset((page - 1) * pageSize);
     const totalRows = await db
@@ -60,11 +77,43 @@ export class ResourcesRepository {
     return { rows, total: totalRows[0]?.count ?? 0 };
   }
 
+  async countPublishedByCategory(): Promise<Record<ResourceCategory, number>> {
+    const rows = await db
+      .select({ category: resources.category, count: sql<number>`count(*)::int` })
+      .from(resources)
+      .where(and(isNull(resources.deletedAt), eq(resources.status, 'PUBLISHED')))
+      .groupBy(resources.category);
+    const result = {
+      ROADMAP: 0,
+      TUTORIAL: 0,
+      GITHUB: 0,
+      COMPETITION: 0,
+      DOCUMENT: 0,
+      EBOOK: 0,
+      EXAM: 0,
+      TOOL: 0,
+      OTHER: 0,
+    } as Record<ResourceCategory, number>;
+    for (const row of rows) {
+      result[row.category] = row.count;
+    }
+    return result;
+  }
+
   async findById(id: string): Promise<ResourceRow | null> {
     const rows = await db
       .select()
       .from(resources)
       .where(and(eq(resources.id, id), isNull(resources.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async findByAttachmentId(attachmentId: string): Promise<ResourceRow | null> {
+    const rows = await db
+      .select()
+      .from(resources)
+      .where(and(eq(resources.attachmentId, attachmentId), isNull(resources.deletedAt)))
       .limit(1);
     return rows[0] ?? null;
   }
@@ -101,8 +150,12 @@ export class ResourcesRepository {
     title: string;
     slug: string;
     description: string | null;
-    url: string;
+    url: string | null;
     category: ResourceCategory;
+    attachmentId?: string | null;
+    status?: ResourceStatus;
+    pinned?: boolean;
+    pinnedAt?: Date | null;
     creatorId: string;
   }): Promise<ResourceRow> {
     const inserted = await db.insert(resources).values(row).returning();
@@ -114,8 +167,15 @@ export class ResourcesRepository {
     patch: {
       title?: string;
       description?: string | null;
-      url?: string;
+      url?: string | null;
       category?: ResourceCategory;
+      attachmentId?: string | null;
+      status?: ResourceStatus;
+      reviewedBy?: string | null;
+      reviewedAt?: Date | null;
+      reviewNote?: string | null;
+      pinned?: boolean;
+      pinnedAt?: Date | null;
       updatedAt?: Date;
     },
   ): Promise<ResourceRow | null> {
@@ -160,5 +220,32 @@ export class ResourcesRepository {
       .where(and(eq(resources.id, id), isNotNull(resources.deletedAt)))
       .returning();
     return rows[0] ?? null;
+  }
+
+  async findActiveByIds(ids: string[]): Promise<ResourceRow[]> {
+    if (ids.length === 0) return [];
+    return db
+      .select()
+      .from(resources)
+      .where(and(inArray(resources.id, ids), isNull(resources.deletedAt), eq(resources.status, 'PUBLISHED')));
+  }
+
+  async listActive(limit: number, offset: number): Promise<ResourceRow[]> {
+    return db
+      .select()
+      .from(resources)
+      .where(and(isNull(resources.deletedAt), eq(resources.status, 'PUBLISHED')))
+      .orderBy(resources.createdAt)
+      .limit(limit)
+      .offset(offset);
+  }
+
+  async listUsedAttachmentIds(attachmentIds: string[]): Promise<Set<string>> {
+    if (attachmentIds.length === 0) return new Set();
+    const rows = await db
+      .select({ attachmentId: resources.attachmentId })
+      .from(resources)
+      .where(inArray(resources.attachmentId, attachmentIds));
+    return new Set(rows.map((r) => r.attachmentId).filter((id): id is string => Boolean(id)));
   }
 }

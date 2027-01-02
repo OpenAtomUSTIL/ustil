@@ -6,7 +6,7 @@ import { LocalStorageService } from './local-storage.service';
 import { R2StorageService } from './r2-storage.service';
 import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { AppConfig, configuration } from '../../config/configuration';
+import { AppConfig, configuration, defaultAiConfig, defaultRagConfig } from '../../config/configuration';
 import { AttachmentsRepository } from './attachments.repository';
 import { STORAGE_SERVICE } from './storage.types';
 import { UploadsService } from './uploads.service';
@@ -45,6 +45,8 @@ const testConfig: AppConfig = {
     api: { secretId: '', secretKey: '', region: 'ap-guangzhou' },
     smtp: { host: '', port: 465, user: '', pass: '' },
   },
+  rag: defaultRagConfig,
+  ai: defaultAiConfig,
 };
 
 describe('UploadsService', () => {

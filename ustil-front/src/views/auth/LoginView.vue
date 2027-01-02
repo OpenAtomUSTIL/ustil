@@ -56,6 +56,15 @@ async function submit(): Promise<void> {
 <template>
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
+      <RouterLink class="brand auth-brand" :to="{ name: 'home' }" aria-label="USTIL 开放论坛 首页">
+        <svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="3.1" fill="currentColor" />
+          <ellipse cx="16" cy="16" rx="13" ry="5.6" fill="none" stroke="currentColor" stroke-width="1.9" transform="rotate(28 16 16)" />
+          <ellipse cx="16" cy="16" rx="13" ry="5.6" fill="none" stroke="currentColor" stroke-width="1.9" transform="rotate(-28 16 16)" />
+          <circle cx="27.2" cy="10.2" r="2.1" fill="currentColor" />
+        </svg>
+        <span>USTIL 开放论坛<small>OpenAtom Campus Chapter</small></span>
+      </RouterLink>
       <h1>登录</h1>
       <p class="lead">使用邮箱或手机号登录 USTIL 开放论坛。</p>
 
@@ -91,6 +100,9 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
+.auth-brand {
+  margin-bottom: 1.25rem;
+}
 /* 窄屏卡片内边距收窄，把宽度留给表单 */
 @media (max-width: 480px) {
   .auth-card {

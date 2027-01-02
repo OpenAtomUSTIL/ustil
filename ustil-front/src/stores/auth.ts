@@ -26,10 +26,16 @@ export const useAuthStore = defineStore('auth', () => {
   const canPublishArticle = computed(
     () => user.value?.role === 'ADMIN' || user.value?.role === 'ALUMNI' || user.value?.role === 'WHEEL' || user.value?.role === 'MEMBER',
   )
+  /** 资料库投稿入口显隐（MEMBER 先审后发，ALUMNI/WHEEL/ADMIN 直接发布；VISITOR 禁止） */
+  const canSubmitResource = computed(() => isLoggedIn.value && role.value !== 'VISITOR')
+  /** 资料库管理与审核入口显隐（WHEEL / ADMIN） */
+  const canManageResources = computed(() => user.value?.role === 'ADMIN' || user.value?.role === 'WHEEL')
   /** 管理后台入口显隐（体验优化，权限以后端为准） */
   const canAccessAdmin = computed(
     () => user.value?.role === 'ADMIN' || user.value?.role === 'WHEEL',
   )
+  /** AI 助手能力显隐（v13.0 已拍板：对 VISITOR 完全禁用全部 AI 能力，权限以后端为准） */
+  const canUseAi = computed(() => isLoggedIn.value && role.value !== 'VISITOR')
 
   function setUser(next: UserSelf | null): void {
     user.value = next
@@ -84,7 +90,10 @@ export const useAuthStore = defineStore('auth', () => {
     canFollow,
     canManageContent,
     canPublishArticle,
+    canSubmitResource,
+    canManageResources,
     canAccessAdmin,
+    canUseAi,
     setUser,
     clear,
     ensureReady,

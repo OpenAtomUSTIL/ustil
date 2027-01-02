@@ -13,13 +13,15 @@ import adminOnlineUsers from './_admin.online-users'
 import adminFiles from './_admin.files'
 import adminApiRegistry from './_admin.api-registry'
 import adminArticleReview from './_admin.article-review'
+import adminRag from './_admin.rag'
+import adminAi from './_admin.ai'
 
-/** 管理后台布局路由：侧边栏 + 子页面；入口仅 WHEEL / ADMIN（显隐为体验优化，权限以后端为准） */
+/** 管理后台布局路由：独立后台壳层 + 侧边栏 + 子页面；入口仅 WHEEL / ADMIN（显隐为体验优化，权限以后端为准） */
 const route: RouteRecordRaw = {
   path: '/admin',
   component: () => import('@/components/layout/AdminLayout.vue'),
   redirect: { name: 'admin-dashboard' },
-  meta: { requiresAuth: true, requiresRole: ['WHEEL', 'ADMIN'] },
+  meta: { requiresAuth: true, requiresRole: ['WHEEL', 'ADMIN'], layout: 'admin' },
   children: [
     adminDashboard,
     adminUsers,
@@ -35,6 +37,8 @@ const route: RouteRecordRaw = {
     adminFiles,
     adminApiRegistry,
     adminArticleReview,
+    adminRag,
+    adminAi,
   ],
 }
 

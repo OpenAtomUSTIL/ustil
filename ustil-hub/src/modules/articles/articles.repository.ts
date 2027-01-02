@@ -195,4 +195,21 @@ export class ArticlesRepository {
       .returning();
     return rows[0] ?? null;
   }
+
+  async findByIds(ids: string[], onlyPublished = true): Promise<ArticleRow[]> {
+    if (ids.length === 0) return [];
+    const conditions = [inArray(articles.id, ids), isNull(articles.deletedAt)];
+    if (onlyPublished) conditions.push(eq(articles.status, 'PUBLISHED'));
+    return db.select().from(articles).where(and(...conditions));
+  }
+
+  async listPublishedActive(limit: number, offset: number): Promise<ArticleRow[]> {
+    return db
+      .select()
+      .from(articles)
+      .where(and(eq(articles.status, 'PUBLISHED'), isNull(articles.deletedAt)))
+      .orderBy(articles.createdAt)
+      .limit(limit)
+      .offset(offset);
+  }
 }

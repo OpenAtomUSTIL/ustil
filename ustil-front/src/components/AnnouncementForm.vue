@@ -6,12 +6,16 @@ import type { AnnouncementCreateRequest, AnnouncementUpdateRequest } from '@/api
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { TITLE_MAX, checkTitle } from '@/utils/limits'
 
-const props = defineProps<{
-  mode: 'create' | 'edit'
-  initial?: { title: string; content: string; pinned: boolean }
-  busy?: boolean
-  error?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    mode: 'create' | 'edit'
+    initial?: { title: string; content: string; pinned: boolean }
+    busy?: boolean
+    error?: string
+    hideActions?: boolean
+  }>(),
+  { initial: undefined, busy: false, error: '', hideActions: false },
+)
 
 const emit = defineEmits<{
   submit: [payload: AnnouncementCreateRequest | AnnouncementUpdateRequest]
@@ -60,6 +64,8 @@ function submit(): void {
     })
   }
 }
+
+defineExpose({ submit })
 </script>
 
 <template>
@@ -96,7 +102,7 @@ function submit(): void {
         通知全体成员
       </label>
     </div>
-    <div class="form-actions">
+    <div v-if="!hideActions" class="form-actions">
       <button class="btn btn-primary" type="submit" :disabled="busy">
         {{ busy ? '保存中…' : mode === 'create' ? '发布公告' : '保存修改' }}
       </button>

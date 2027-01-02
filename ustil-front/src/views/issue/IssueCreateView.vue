@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { describeError, isForbidden } from '@/api/error'
 import { issuesApi } from '@/api/request'
 import { useToastStore } from '@/stores/toast'
+import EditorShell from '@/components/layout/EditorShell.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import TagInput from '@/components/TagInput.vue'
 import { TITLE_MAX, checkTags, checkTitle } from '@/utils/limits'
@@ -16,6 +17,14 @@ const content = ref('')
 const tags = ref<string[]>([])
 const error = ref('')
 const submitting = ref(false)
+
+const crumbs = [
+  { label: '首页', to: { name: 'home' } },
+  { label: '讨论', to: { name: 'issues' } },
+  { label: '发起讨论' },
+]
+
+const charCount = computed(() => content.value.trim().length)
 
 async function submit(): Promise<void> {
   if (submitting.value) return
@@ -56,10 +65,17 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <div class="container compose-page">
-    <h1>发起讨论</h1>
-    <p class="lead">把问题描述清楚，把上下文补齐 —— 好的问题本身就是一半的答案。</p>
-
+  <EditorShell
+    :crumbs="crumbs"
+    title="发起讨论"
+    lead="把问题描述清楚，把上下文补齐 —— 好的问题本身就是一半的答案。"
+    status-hint="默认状态：未解决"
+    :submit-text="submitting ? '发布中…' : '发布讨论'"
+    :submitting="submitting"
+    :meta-summary="`正文 ${charCount} 字 · 标签 ${tags.length} 个`"
+    @submit="submit"
+    @cancel="router.back()"
+  >
     <div v-if="error" class="form-error form-col">{{ error }}</div>
 
     <form class="form-grid" @submit.prevent="submit">
@@ -73,7 +89,7 @@ async function submit(): Promise<void> {
         <MarkdownEditor
           v-model="content"
           aria-label="正文（Markdown）"
-          min-height="20rem"
+          min-height="22rem"
           placeholder="支持 **粗体**、`代码`、> 引用。求助请附环境与复现步骤。"
         />
       </div>
@@ -81,12 +97,6 @@ async function submit(): Promise<void> {
         <span class="field-legend">标签</span>
         <TagInput v-model="tags" />
       </div>
-      <div class="form-actions">
-        <button class="btn btn-primary btn-lg" type="submit" :disabled="submitting">
-          {{ submitting ? '发布中…' : '发布' }}
-        </button>
-        <button class="btn btn-secondary btn-lg" type="button" @click="router.back()">取消</button>
-      </div>
     </form>
-  </div>
+  </EditorShell>
 </template>

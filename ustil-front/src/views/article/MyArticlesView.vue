@@ -10,8 +10,10 @@ import { useToastStore } from '@/stores/toast'
 import { formatDateTime } from '@/utils/format'
 import BasePagination from '@/components/BasePagination.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import ContentLayout from '@/components/layout/ContentLayout.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
 const router = useRouter()
@@ -83,56 +85,53 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="container">
-    <div class="layout single">
-      <main>
-        <div class="section-head">
-          <h2>我的文章</h2>
-          <RouterLink class="btn btn-clay" :to="{ name: 'article-new' }">写文章</RouterLink>
-        </div>
+  <ContentLayout variant="single">
+    <PageHeader title="我的文章" :count-label="`共 ${total} 篇`" subtitle="管理你发布的文章与审核状态。">
+      <template #actions>
+        <RouterLink v-if="auth.canPublishArticle" class="btn btn-clay" :to="{ name: 'article-new' }">写文章</RouterLink>
+      </template>
+    </PageHeader>
 
-        <LoadingState v-if="loading" />
-        <EmptyState v-else-if="error" title="加载失败" :hint="error">
-          <p>
-            <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
-          </p>
-        </EmptyState>
-        <EmptyState v-else-if="items.length === 0" title="还没有发布过文章" hint="写下第一篇，分享你的实践与思考。">
-          <p>
-            <RouterLink class="btn btn-clay" :to="{ name: 'article-new' }">去写文章</RouterLink>
-          </p>
-        </EmptyState>
-        <div v-else class="topic-list">
-          <div v-for="article in items" :key="article.id" class="topic-card">
-            <h3>{{ article.title }}</h3>
-            <div class="tc-meta">
-              <StatusBadge kind="article" :value="article.status" />
-              <span class="num">创建于 {{ formatDateTime(article.createdAt) }}</span>
-              <span class="num">更新于 {{ formatDateTime(article.updatedAt) }}</span>
-            </div>
-            <div class="row-actions">
-              <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'article-detail', params: { id: contentPathId(article) } }">
-                查看
-              </RouterLink>
-              <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'article-edit', params: { id: contentPathId(article) } }">
-                编辑
-              </RouterLink>
-              <button class="btn btn-ghost btn-sm" type="button" @click="confirmDeleteId = article.id">
-                删除
-              </button>
-            </div>
-          </div>
+    <LoadingState v-if="loading" />
+    <EmptyState v-else-if="error" title="加载失败" :hint="error">
+      <p>
+        <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
+      </p>
+    </EmptyState>
+    <EmptyState v-else-if="items.length === 0" title="还没有发布过文章" hint="写下第一篇，分享你的实践与思考。">
+      <p>
+        <RouterLink v-if="auth.canPublishArticle" class="btn btn-clay" :to="{ name: 'article-new' }">去写文章</RouterLink>
+      </p>
+    </EmptyState>
+    <div v-else class="topic-list">
+      <div v-for="article in items" :key="article.id" class="topic-card">
+        <h3>{{ article.title }}</h3>
+        <div class="tc-meta">
+          <StatusBadge kind="article" :value="article.status" />
+          <span class="num">创建于 {{ formatDateTime(article.createdAt) }}</span>
+          <span class="num">更新于 {{ formatDateTime(article.updatedAt) }}</span>
         </div>
-
-        <BasePagination
-          v-if="!loading && !error && total > 0"
-          :page="page"
-          :page-size="pageSize"
-          :total="total"
-          @change="changePage"
-        />
-      </main>
+        <div class="row-actions">
+          <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'article-detail', params: { id: contentPathId(article) } }">
+            查看
+          </RouterLink>
+          <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'article-edit', params: { id: contentPathId(article) } }">
+            编辑
+          </RouterLink>
+          <button class="btn btn-ghost btn-sm" type="button" @click="confirmDeleteId = article.id">
+            删除
+          </button>
+        </div>
+      </div>
     </div>
+
+    <BasePagination
+      v-if="!loading && !error && total > 0"
+      :page="page"
+      :page-size="pageSize"
+      :total="total"
+      @change="changePage"
+    />
 
     <ConfirmModal
       v-if="confirmDeleteId !== null"
@@ -143,7 +142,7 @@ onMounted(load)
       @confirm="confirmRemove"
       @cancel="confirmDeleteId = null"
     />
-  </div>
+  </ContentLayout>
 </template>
 
 <style scoped>

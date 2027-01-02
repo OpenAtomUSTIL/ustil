@@ -81,4 +81,32 @@ export const envValidationSchema = Joi.object({
   SMTP_PASS: Joi.alternatives().conditional('MAIL_DRIVER', {
     is: 'smtp', then: Joi.string().min(1).required(), otherwise: Joi.string().allow(''),
   }),
+  // —— 数据库 RAG（v13.0，阿里云百炼知识库）——
+  // RAG_DRIVER=none 时全部可留空；RAG_DRIVER=bailian 时强制必填 API Key 与公开知识库 ID
+  RAG_DRIVER: Joi.string().valid('bailian', 'none').default('none'),
+  DASHSCOPE_API_KEY: Joi.alternatives().conditional('RAG_DRIVER', {
+    is: 'bailian', then: Joi.string().min(1).required(), otherwise: Joi.string().allow(''),
+  }),
+  BAILIAN_WORKSPACE_ID: Joi.string().allow('').optional(),
+  BAILIAN_ENDPOINT: Joi.string().uri().allow('').optional(),
+  BAILIAN_KB_PUBLIC_ID: Joi.alternatives().conditional('RAG_DRIVER', {
+    is: 'bailian', then: Joi.string().min(1).required(), otherwise: Joi.string().allow(''),
+  }),
+  BAILIAN_KB_MEMBER_ID: Joi.string().allow('').optional(),
+  BAILIAN_DATASET_PUBLIC_ID: Joi.string().allow('').optional(),
+  BAILIAN_DATASET_MEMBER_ID: Joi.string().allow('').optional(),
+  BAILIAN_CATEGORY_PUBLIC: Joi.string().allow('').optional(),
+  BAILIAN_CATEGORY_MEMBER: Joi.string().allow('').optional(),
+  RAG_SEARCH_TIMEOUT_MS: Joi.number().integer().positive().default(6000),
+  RAG_SYNC_BATCH_SIZE: Joi.number().integer().positive().max(200).default(20),
+  // —— 简易 AI 助手（v13.0 阶段三，通用 OpenAI 兼容 + BYOK 安全与全局熔断）——
+  AI_DEFAULT_PROVIDER: Joi.string().allow('').optional(),
+  AI_DEFAULT_BASE_URL: Joi.string().allow('').optional(),
+  AI_DEFAULT_API_KEY: Joi.string().allow('').optional(),
+  AI_DEFAULT_MODEL: Joi.string().allow('').optional(),
+  AI_GLOBAL_DAILY_CALL_LIMIT: Joi.number().integer().positive().default(500),
+  AI_GLOBAL_DAILY_TOKEN_LIMIT: Joi.number().integer().positive().default(300000),
+  AI_ALLOW_HTTP_BASE_URL: Joi.string().valid('true', 'false').default('false'),
+  AI_ALLOWED_BASE_HOSTS: Joi.string().allow('').optional(),
+  AI_PROVIDER_TIMEOUT_MS: Joi.number().integer().positive().default(60000),
 });

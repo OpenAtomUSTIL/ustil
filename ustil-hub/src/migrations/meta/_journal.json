@@ -162,6 +162,27 @@
       "when": 1795182910390,
       "tag": "0022_default_email_notice_on",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798724318340,
+      "tag": "0023_add_rag_sync_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798738807428,
+      "tag": "0024_add_ai_assistant_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798740671320,
+      "tag": "0025_upgrade_resources_library",
+      "breakpoints": true
     }
   ]
 }

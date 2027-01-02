@@ -1,5 +1,5 @@
 import { estimateReadingMinutes } from './reading-time';
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Page } from '../../common/dto/page';
 import { CurrentAuthUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/decorators/roles.decorator';
@@ -7,6 +7,7 @@ import { requireRole } from '../../common/permissions';
 import { TagTargetType } from '../../db/schema';
 import { insertWithUniqueSlug } from '../../common/utils/identifiers';
 import { AuditLogService } from '../audit/audit-log.service';
+import { RagOutboxService } from '../rag/rag-outbox.service';
 import { TagsService } from '../tags/tags.service';
 import { UsersService } from '../users/users.service';
 import { UserPublic } from '../users/users.views';
@@ -26,6 +27,7 @@ export class ArticlesService {
     private readonly usersService: UsersService,
     private readonly tagsService: TagsService,
     private readonly auditLogService: AuditLogService,
+    @Optional() private readonly ragOutbox?: RagOutboxService,
   ) {}
 
   /** 列表卡片渲染预览：按块截取；HTML/代码块保整避免截断半个标签；残缺尾标签剔除 */
@@ -191,6 +193,9 @@ export class ArticlesService {
       targetId: row.id,
       detail: { title: row.title, status },
     });
+    if (status === 'PUBLISHED') {
+      void this.ragOutbox?.enqueueUpsert('ARTICLE', row.id);
+    }
     return this.getDetail(row.id, user);
   }
 
@@ -228,6 +233,11 @@ export class ArticlesService {
       targetId: id,
       detail: { title: dto.title ?? row.title },
     });
+    if (row.status === 'PUBLISHED') {
+      void this.ragOutbox?.enqueueUpsert('ARTICLE', id);
+    } else if (row.status === 'REJECTED') {
+      void this.ragOutbox?.enqueueDelete('ARTICLE', id);
+    }
     return this.getDetail(id, user);
   }
 
@@ -254,6 +264,7 @@ export class ArticlesService {
       targetId: id,
       detail: { title: row.title, content: row.content.slice(0, 200) },
     });
+    void this.ragOutbox?.enqueueDelete('ARTICLE', id);
   }
 
   // ===== 审核 =====
@@ -327,6 +338,11 @@ export class ArticlesService {
       targetId: id,
       detail: { title: row.title, from: row.status, to: row.nextStatus, note },
     });
+    if (row.nextStatus === 'PUBLISHED') {
+      void this.ragOutbox?.enqueueUpsert('ARTICLE', id);
+    } else {
+      void this.ragOutbox?.enqueueDelete('ARTICLE', id);
+    }
     return this.getDetail(id, user);
   }
 
@@ -356,5 +372,39 @@ export class ArticlesService {
       targetId: id,
       detail: { title: row.title },
     });
+    if (row.status === 'PUBLISHED') {
+      void this.ragOutbox?.enqueueUpsert('ARTICLE', id);
+    }
+  }
+
+  // ===== RAG 只读数据出口（供 RagSourceLoaderService 跨模块调用，避免直查对方表） =====
+
+  async findRagRowById(id: string): Promise<ArticleRow | null> {
+    return this.articlesRepository.findByIdIncludingDeleted(id);
+  }
+
+  async findPublishedRagRowsByIds(ids: string[]): Promise<ArticleRow[]> {
+    return this.articlesRepository.findByIds(ids, true);
+  }
+
+  async listPublishedRagRows(limit: number, offset: number): Promise<ArticleRow[]> {
+    return this.articlesRepository.listPublishedActive(limit, offset);
+  }
+
+  async getTagsByArticleId(id: string): Promise<string[]> {
+    const map = await this.tagsService.getNamesByTargets(TagTargetType.ARTICLE, [id]);
+    return map.get(id) ?? [];
+  }
+
+  /** AI 助手上下文感知：仅返回可见文章的标题与正文摘要（排除软删与未发布） */
+  async findVisibleContextForAi(id: string, user: CurrentAuthUser): Promise<{ title: string; content: string } | null> {
+    const row = await this.articlesRepository.findByIdOrSlug(id);
+    if (!row || row.deletedAt !== null) return null;
+    if (row.status !== 'PUBLISHED') {
+      const isAuthor = row.authorId === user.id;
+      const isStaff = this.isStaff(user);
+      if (!isAuthor && !isStaff) return null;
+    }
+    return { title: row.title, content: row.content.slice(0, 3000) };
   }
 }

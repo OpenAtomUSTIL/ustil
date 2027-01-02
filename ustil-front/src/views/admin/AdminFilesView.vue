@@ -1,16 +1,21 @@
 <script setup lang="ts">
-/* 文件管理：GET /admin/files；kind + keyword 过滤，孤立文件（referenced=false）可删，图片可预览 */
+/* 文件管理：GET /admin/files；kind + keyword 过滤，孤立文件（referenced=false）可删，图片预览复用 AdminDrawer */
 import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi, fileContentUrl } from '@/api/request'
 import type { FileItem, FileKind, Page } from '@/api/types'
-import BasePagination from '@/components/BasePagination.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingState from '@/components/LoadingState.vue'
-import ModalOverlay from '@/components/ModalOverlay.vue'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime, formatSize } from '@/utils/format'
 import { KEYWORD_MAX } from '@/utils/limits'
+import AdminDrawer from '@/components/admin/AdminDrawer.vue'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminMoreMenu, { type MoreAction } from '@/components/admin/AdminMoreMenu.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
+import BasePagination from '@/components/BasePagination.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import LoadingState from '@/components/LoadingState.vue'
 
 const kindFilter = ref<'' | FileKind>('')
 const keywordFilter = ref('')
@@ -28,8 +33,17 @@ const previewFile = ref<FileItem | null>(null)
 const previewFailed = ref(false)
 
 const toast = useToastStore()
+const summary = useAdminSummaryStore()
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<FileItem>[] = [
+  { key: 'fileName', label: '文件名', primary: true, format: (f) => f.fileName },
+  { key: 'kind', label: '类型', format: (f) => (f.isImage ? '图片' : '附件') },
+  { key: 'sizeBytes', label: '大小', format: (f) => formatSize(f.sizeBytes) },
+  { key: 'referenced', label: '引用状态', format: (f) => (f.referenced ? '使用中' : '孤立') },
+  { key: 'uploaderEmail', label: '上传人', secondary: true, format: (f) => f.uploaderEmail ?? f.uploaderId },
+  { key: 'createdAt', label: '时间', secondary: true, format: (f) => formatDateTime(f.createdAt) },
+]
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -83,8 +97,8 @@ async function remove(file: FileItem): Promise<void> {
     toast.show('文件已删除')
     confirmDeleteId.value = null
     await load()
+    void summary.refresh(true)
   } catch (err) {
-    // 被引用时后端 409「文件使用中，不可删除」，原文 toast
     toast.show(describeError(err))
     confirmDeleteId.value = null
   } finally {
@@ -97,8 +111,20 @@ function openPreview(file: FileItem): void {
   previewFailed.value = false
 }
 
-function closePreview(): void {
-  previewFile.value = null
+function moreActionsFor(file: FileItem): MoreAction[] {
+  return [
+    {
+      key: 'delete',
+      label: '删除孤立文件',
+      danger: true,
+      disabled: file.referenced,
+      title: file.referenced ? '文件使用中，不可删除' : '仅可删除未被引用的孤立文件',
+    },
+  ]
+}
+
+function onMore(file: FileItem, key: string): void {
+  if (key === 'delete' && !file.referenced) confirmDeleteId.value = file.id
 }
 
 onMounted(load)
@@ -106,31 +132,20 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>文件管理</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 个</span>
-    </div>
+    <AdminPageHeader title="文件管理" :count-label="data ? `共 ${data.total} 个` : ''" />
 
-    <form class="admin-filters" role="search" @submit.prevent="search">
-      <div class="field">
-        <select v-model="kindFilter" aria-label="文件类型">
-          <option value="">全部类型</option>
-          <option value="ATTACHMENT">附件</option>
-          <option value="AVATAR">头像</option>
-        </select>
-      </div>
-      <div class="field">
-        <input
-          v-model="keywordFilter"
-          type="search"
-          placeholder="文件名 / 上传人"
-          aria-label="关键词"
-          :maxlength="KEYWORD_MAX"
-        >
-      </div>
-      <button class="btn btn-secondary" type="submit">搜索</button>
-      <button class="btn btn-ghost" type="button" @click="reset">重置</button>
-    </form>
+    <AdminFilterBar @submit="search">
+      <select v-model="kindFilter" aria-label="文件类型">
+        <option value="">全部类型</option>
+        <option value="ATTACHMENT">附件</option>
+        <option value="AVATAR">头像</option>
+      </select>
+      <input v-model="keywordFilter" type="search" placeholder="文件名 / 上传人" aria-label="关键词" :maxlength="KEYWORD_MAX">
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">搜索</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="reset">重置</button>
+      </template>
+    </AdminFilterBar>
 
     <div v-if="error" class="state-box">
       <p class="form-error">{{ error }}</p>
@@ -139,95 +154,66 @@ onMounted(load)
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="没有匹配的文件" hint="换个筛选条件试试" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>预览</th>
-            <th>文件名</th>
-            <th>类型</th>
-            <th>大小</th>
-            <th>上传人</th>
-            <th>引用状态</th>
-            <th>时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="file in data.items" :key="file.id">
-            <td>
-              <button
-                v-if="file.isImage"
-                class="thumb-btn"
-                type="button"
-                :title="`查看大图：${file.fileName}`"
-                @click="openPreview(file)"
-              >
-                <img
-                  class="thumb"
-                  :src="fileContentUrl(file.id)"
-                  :alt="file.fileName"
-                  loading="lazy"
-                >
-              </button>
-              <span v-else class="thumb-none">—</span>
-            </td>
-            <td class="file-name" :title="file.fileName">{{ file.fileName }}</td>
-            <td>
-              <span class="badge" :class="file.isImage ? 'badge-plum' : 'badge-gray'">
-                {{ file.isImage ? '图片' : '附件' }}
-              </span>
-            </td>
-            <td class="mono">{{ formatSize(file.sizeBytes) }}</td>
-            <td class="mono">{{ file.uploaderEmail ?? file.uploaderId }}</td>
-            <td>
-              <span class="badge" :class="file.referenced ? 'badge-plum' : 'badge-gray'">
-                {{ file.referenced ? '使用中' : '孤立' }}
-              </span>
-            </td>
-            <td>{{ formatDateTime(file.createdAt) }}</td>
-            <td>
-              <template v-if="confirmDeleteId === file.id">
-                <button
-                  class="btn btn-sm btn-danger"
-                  type="button"
-                  :disabled="deleting"
-                  @click="remove(file)"
-                >
-                  {{ deleting ? '删除中…' : '确认删除？' }}
-                </button>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  :disabled="deleting"
-                  @click="confirmDeleteId = null"
-                >
-                  取消
-                </button>
-              </template>
-              <button
-                v-else
-                class="btn btn-sm btn-ghost"
-                type="button"
-                :disabled="file.referenced"
-                :title="file.referenced ? '文件使用中，不可删除' : '仅可删除未被引用的孤立文件'"
-                @click="confirmDeleteId = file.id"
-              >
-                删除
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(file) => file.id"
+      :has-actions="true"
+      detail-title="文件详情"
+    >
+      <template #cell-fileName="{ row }">
+        <div class="name-with-thumb">
+          <button
+            v-if="row.isImage"
+            class="thumb-btn"
+            type="button"
+            :title="`查看大图：${row.fileName}`"
+            @click="openPreview(row)"
+          >
+            <img class="thumb" :src="fileContentUrl(row.id)" :alt="row.fileName" loading="lazy">
+          </button>
+          <span class="file-name" :title="row.fileName">{{ row.fileName }}</span>
+        </div>
+      </template>
 
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+      <template #cell-kind="{ row }">
+        <span class="badge" :class="row.isImage ? 'badge-plum' : 'badge-gray'">
+          {{ row.isImage ? '图片' : '附件' }}
+        </span>
+      </template>
 
-    <ModalOverlay v-if="previewFile" wide @close="closePreview">
-      <div class="preview-head">
-        <span class="preview-title">{{ previewFile.fileName }}</span>
-        <button class="btn btn-sm btn-ghost" type="button" @click="closePreview">关闭</button>
-      </div>
+      <template #cell-sizeBytes="{ row }"><span class="mono">{{ formatSize(row.sizeBytes) }}</span></template>
+      <template #cell-uploaderEmail="{ row }"><span class="mono">{{ row.uploaderEmail ?? row.uploaderId }}</span></template>
+      <template #cell-referenced="{ row }">
+        <span class="badge" :class="row.referenced ? 'badge-plum' : 'badge-gray'">
+          {{ row.referenced ? '使用中' : '孤立' }}
+        </span>
+      </template>
+
+      <template #actions="{ row }">
+        <template v-if="confirmDeleteId === row.id">
+          <button class="btn btn-sm btn-danger" type="button" :disabled="deleting" @click="remove(row)">
+            {{ deleting ? '删除中…' : '确认删除' }}
+          </button>
+          <button class="btn btn-sm btn-ghost" type="button" :disabled="deleting" @click="confirmDeleteId = null">
+            取消
+          </button>
+        </template>
+        <template v-else>
+          <button v-if="row.isImage" class="btn btn-sm btn-secondary" type="button" @click="openPreview(row)">
+            预览
+          </button>
+          <AdminMoreMenu :actions="moreActionsFor(row)" @select="(key) => onMore(row, key)" />
+        </template>
+      </template>
+
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
+
+    <AdminDrawer v-if="previewFile" :title="previewFile.fileName" wide @close="previewFile = null">
       <p v-if="previewFailed" class="preview-fail">预览加载失败</p>
       <img
         v-else
@@ -236,19 +222,26 @@ onMounted(load)
         :alt="previewFile.fileName"
         @error="previewFailed = true"
       >
-    </ModalOverlay>
+      <template #footer>
+        <button class="btn btn-secondary" type="button" @click="previewFile = null">关闭</button>
+      </template>
+    </AdminDrawer>
   </div>
 </template>
 
 <style scoped>
-/* 业务独有：文件名单元格截断 */
-.file-name {
-  max-width: 16rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.name-with-thumb {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
 }
 
-/* 业务独有：缩略图按钮与占位 */
+.file-name {
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 .thumb-btn {
   display: inline-flex;
   padding: 0;
@@ -256,58 +249,29 @@ onMounted(load)
   background: none;
   cursor: zoom-in;
   border-radius: var(--br-6);
+  flex: none;
 }
 
 .thumb {
-  width: 2.6rem;
-  height: 2.6rem;
+  width: 2.5rem;
+  height: 2.5rem;
   object-fit: cover;
   border-radius: var(--br-6);
   border: var(--bw-sm) solid var(--border);
   background: var(--gray-150);
 }
 
-.thumb-none {
-  color: var(--ink-faint);
-}
-</style>
-
-<style scoped>
-/* 业务独有：预览内容（壳层由 ModalOverlay 提供） */
-.preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.preview-title {
-  font-size: var(--fs-meta);
-  color: var(--ink-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 与标题行的间距（原 preview-panel 的 flex gap 0.75rem） */
 .preview-img {
-  margin-top: 0.75rem;
   max-width: 100%;
   max-height: 72vh;
   object-fit: contain;
   border-radius: var(--br-8);
+  margin-inline: auto;
 }
 
 .preview-fail {
   margin: 2rem 0;
   text-align: center;
   color: var(--ink-faint);
-}
-
-@media (max-width: 820px) {
-  /* 预览弹层经 ModalOverlay 传送到 body，布局层的触控目标规则够不到，此处本地补高 */
-  .preview-head .btn-sm {
-    padding-block: 0.75rem;
-  }
 }
 </style>

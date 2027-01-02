@@ -15,7 +15,7 @@ import { CRYPTO_MASTER_KEY, CryptoService } from '../src/common/crypto/crypto.se
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../src/common/guards/roles.guard';
 import { Role } from '../src/common/decorators/roles.decorator';
-import { AppConfig, configuration } from '../src/config/configuration';
+import { AppConfig, configuration, defaultAiConfig, defaultRagConfig } from '../src/config/configuration';
 import { REDIS_CLIENT, REFRESH_TOKEN_STORE, RedisClient } from '../src/db/redis';
 import { UserStatus } from '../src/db/schema';
 import { AuditLogService } from '../src/modules/audit/audit-log.service';
@@ -75,6 +75,8 @@ const testConfig: AppConfig = {
     api: { secretId: '', secretKey: '', region: 'ap-guangzhou' },
     smtp: { host: '', port: 465, user: '', pass: '' },
   },
+  rag: defaultRagConfig,
+  ai: defaultAiConfig,
 };
 
 /** 32 字节 base64 测试主密钥（仅测试进程使用；格式同 .env.example 的 APP_ENCRYPTION_KEY） */

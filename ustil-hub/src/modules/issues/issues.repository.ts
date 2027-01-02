@@ -275,4 +275,84 @@ export class IssuesRepository {
       .where(where);
     return { rows, total: totalRows[0]?.count ?? 0 };
   }
+
+  async findActiveByIds(ids: string[]): Promise<IssueRow[]> {
+    if (ids.length === 0) return [];
+    return db
+      .select()
+      .from(issues)
+      .where(and(inArray(issues.id, ids), isNull(issues.deletedAt)));
+  }
+
+  async listActiveIssues(limit: number, offset: number): Promise<IssueRow[]> {
+    return db
+      .select()
+      .from(issues)
+      .where(isNull(issues.deletedAt))
+      .orderBy(issues.createdAt)
+      .limit(limit)
+      .offset(offset);
+  }
+
+  async findActiveReplyById(id: string): Promise<(ReplyRow & { issueSlug: string; issueTitle: string; issueDeletedAt: Date | null }) | null> {
+    const rows = await db
+      .select({
+        id: issueReplies.id,
+        issueId: issueReplies.issueId,
+        authorId: issueReplies.authorId,
+        content: issueReplies.content,
+        deletedAt: issueReplies.deletedAt,
+        createdAt: issueReplies.createdAt,
+        updatedAt: issueReplies.updatedAt,
+        issueSlug: issues.slug,
+        issueTitle: issues.title,
+        issueDeletedAt: issues.deletedAt,
+      })
+      .from(issueReplies)
+      .innerJoin(issues, eq(issues.id, issueReplies.issueId))
+      .where(and(eq(issueReplies.id, id), isNull(issueReplies.deletedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async findActiveRepliesByIds(ids: string[]): Promise<Array<ReplyRow & { issueSlug: string; issueTitle: string; issueDeletedAt: Date | null }>> {
+    if (ids.length === 0) return [];
+    return db
+      .select({
+        id: issueReplies.id,
+        issueId: issueReplies.issueId,
+        authorId: issueReplies.authorId,
+        content: issueReplies.content,
+        deletedAt: issueReplies.deletedAt,
+        createdAt: issueReplies.createdAt,
+        updatedAt: issueReplies.updatedAt,
+        issueSlug: issues.slug,
+        issueTitle: issues.title,
+        issueDeletedAt: issues.deletedAt,
+      })
+      .from(issueReplies)
+      .innerJoin(issues, eq(issues.id, issueReplies.issueId))
+      .where(and(inArray(issueReplies.id, ids), isNull(issueReplies.deletedAt)));
+  }
+
+  async listActiveReplies(limit: number, offset: number): Promise<Array<ReplyRow & { issueSlug: string; issueTitle: string }>> {
+    return db
+      .select({
+        id: issueReplies.id,
+        issueId: issueReplies.issueId,
+        authorId: issueReplies.authorId,
+        content: issueReplies.content,
+        deletedAt: issueReplies.deletedAt,
+        createdAt: issueReplies.createdAt,
+        updatedAt: issueReplies.updatedAt,
+        issueSlug: issues.slug,
+        issueTitle: issues.title,
+      })
+      .from(issueReplies)
+      .innerJoin(issues, eq(issues.id, issueReplies.issueId))
+      .where(and(isNull(issueReplies.deletedAt), isNull(issues.deletedAt)))
+      .orderBy(issueReplies.createdAt)
+      .limit(limit)
+      .offset(offset);
+  }
 }

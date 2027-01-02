@@ -5,14 +5,19 @@ import { useRouter } from 'vue-router'
 import { describeError } from '@/api/error'
 import { notificationsApi } from '@/api/request'
 import type { NotificationItem, NotificationType, Page } from '@/api/types'
-import BasePagination from '@/components/BasePagination.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingState from '@/components/LoadingState.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime } from '@/utils/format'
+import BasePagination from '@/components/BasePagination.vue'
+import ContextRailCard from '@/components/layout/ContextRailCard.vue'
+import ContentLayout from '@/components/layout/ContentLayout.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import LoadingState from '@/components/LoadingState.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 
 const router = useRouter()
+const auth = useAuthStore()
 const notifications = useNotificationsStore()
 const toast = useToastStore()
 
@@ -43,7 +48,6 @@ async function load(): Promise<void> {
       pageSize,
       unreadOnly: unreadOnly.value || undefined,
     })
-    // 打开通知页时刷新未读角标
     void notifications.refresh()
   } catch (err) {
     error.value = describeError(err)
@@ -52,8 +56,9 @@ async function load(): Promise<void> {
   }
 }
 
-function toggleUnreadOnly(): void {
-  unreadOnly.value = !unreadOnly.value
+function toggleUnreadOnly(next: boolean): void {
+  if (unreadOnly.value === next) return
+  unreadOnly.value = next
   page.value = 1
   void load()
 }
@@ -103,77 +108,126 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="container">
-    <div class="layout single">
-      <main>
-        <div class="section-head">
-          <h2>通知</h2>
-          <button
-            class="btn btn-secondary"
-            type="button"
-            :disabled="readingAll || (data?.total ?? 0) === 0"
-            @click="readAll"
-          >
-            {{ readingAll ? '处理中…' : '全部已读' }}
-          </button>
-        </div>
+  <ContentLayout variant="list">
+    <PageHeader
+      title="通知"
+      :count-label="notifications.unreadCount > 0 ? `${notifications.unreadCount} 条未读` : (data ? `共 ${data.total} 条` : '')"
+      subtitle="查看回复、关注、作业与公告提醒。"
+    >
+      <template #actions>
+        <button
+          class="btn btn-secondary"
+          type="button"
+          :disabled="readingAll || ((data?.total ?? 0) === 0 && notifications.unreadCount === 0)"
+          @click="readAll"
+        >
+          {{ readingAll ? '处理中…' : '全部已读' }}
+        </button>
+      </template>
+    </PageHeader>
 
-        <div class="filter-bar" role="tablist" aria-label="已读筛选">
-          <button class="chip" :class="{ active: !unreadOnly }" type="button" role="tab" :aria-selected="!unreadOnly" @click="toggleUnreadOnly">
-            全部
-          </button>
-          <button class="chip" :class="{ active: unreadOnly }" type="button" role="tab" :aria-selected="unreadOnly" @click="toggleUnreadOnly">
-            仅未读
-          </button>
-        </div>
+    <div class="unified-toolbar">
+      <div class="filter-bar" role="tablist" aria-label="已读筛选">
+        <button class="chip" :class="{ active: !unreadOnly }" type="button" role="tab" :aria-selected="!unreadOnly" @click="toggleUnreadOnly(false)">
+          全部
+        </button>
+        <button class="chip" :class="{ active: unreadOnly }" type="button" role="tab" :aria-selected="unreadOnly" @click="toggleUnreadOnly(true)">
+          仅未读<span v-if="notifications.unreadCount > 0" class="n">{{ notifications.unreadCount }}</span>
+        </button>
+      </div>
+    </div>
 
-        <LoadingState v-if="loading" />
-        <EmptyState v-else-if="error" title="加载失败" :hint="error">
-          <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
-        </EmptyState>
-        <EmptyState
-          v-else-if="!data || data.items.length === 0"
-          :title="unreadOnly ? '没有未读通知' : '暂无通知'"
-          hint="有新动态时会在这里提醒你。"
-        />
-        <div v-else class="topic-list">
-          <div
-            v-for="item in data.items"
-            :key="item.id"
-            class="notice-card"
-            :class="{ unread: item.readAt === null }"
-            role="button"
-            tabindex="0"
-            @click="open(item)"
-            @keydown.enter="open(item)"
-          >
-            <span class="notice-ic" aria-hidden="true">{{ TYPE_ICONS[item.type] ?? '🔔' }}</span>
-            <div class="notice-main">
-              <div class="notice-title">
-                <span v-if="item.readAt === null" class="unread-dot" aria-label="未读" />
-                {{ item.title }}
-              </div>
-              <p class="notice-body">{{ item.body }}</p>
-              <div class="tc-meta">
-                <span class="num">{{ formatDateTime(item.createdAt) }}</span>
-              </div>
-            </div>
+    <LoadingState v-if="loading" />
+    <EmptyState v-else-if="error" title="加载失败" :hint="error">
+      <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
+    </EmptyState>
+    <EmptyState
+      v-else-if="!data || data.items.length === 0"
+      :title="unreadOnly ? '没有未读通知' : '暂无通知'"
+      hint="有新动态时会在这里提醒你。"
+    />
+    <div v-else class="topic-list">
+      <div
+        v-for="item in data.items"
+        :key="item.id"
+        class="notice-card"
+        :class="{ unread: item.readAt === null }"
+        role="button"
+        tabindex="0"
+        @click="open(item)"
+        @keydown.enter="open(item)"
+      >
+        <span class="notice-ic" aria-hidden="true">{{ TYPE_ICONS[item.type] ?? '🔔' }}</span>
+        <div class="notice-main">
+          <div class="notice-title">
+            <span v-if="item.readAt === null" class="unread-dot" aria-label="未读" />
+            {{ item.title }}
+          </div>
+          <p class="notice-body">{{ item.body }}</p>
+          <div class="tc-meta">
+            <span class="num">{{ formatDateTime(item.createdAt) }}</span>
           </div>
         </div>
-
-        <BasePagination
-          v-if="!loading && !error && data && data.total > 0"
-          :page="page"
-          :page-size="pageSize"
-          :total="data.total"
-          @change="changePage"
-        />
-      </main>
+      </div>
     </div>
-  </div>
+
+    <BasePagination
+      v-if="!loading && !error && data && data.total > 0"
+      :page="page"
+      :page-size="pageSize"
+      :total="data.total"
+      @change="changePage"
+    />
+
+    <template #aside>
+      <ContextRailCard title="通知概览">
+        <div class="unread-summary">
+          <strong>{{ notifications.unreadCount }}</strong>
+          <span>条未读通知</span>
+        </div>
+        <p class="rail-desc">点击通知条目标记已读并直达相关内容。</p>
+        <button
+          v-if="notifications.unreadCount > 0"
+          class="btn btn-secondary btn-sm rail-full-btn"
+          type="button"
+          :disabled="readingAll"
+          @click="readAll"
+        >
+          全部标为已读
+        </button>
+      </ContextRailCard>
+
+      <ContextRailCard title="偏好设置">
+        <div class="rail-link-stack">
+          <RouterLink class="rail-nav-item" :to="{ name: 'settings', query: { tab: 'notifications' } }">
+            邮件提醒偏好设置 →
+          </RouterLink>
+          <RouterLink
+            v-if="auth.user?.username"
+            class="rail-nav-item"
+            :to="{ name: 'user-profile', params: { id: auth.user.username } }"
+          >
+            返回个人主页 →
+          </RouterLink>
+        </div>
+      </ContextRailCard>
+    </template>
+  </ContentLayout>
 </template>
 
 <style scoped>
+.unified-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.35rem;
+}
+
+.unified-toolbar .filter-bar {
+  margin-bottom: 0;
+}
+
 .notice-card {
   display: flex;
   gap: 0.95rem;
@@ -243,7 +297,53 @@ onMounted(load)
   overflow: hidden;
 }
 
-/* 窄屏触控目标：筛选 chip / 小按钮点按高度 ≥40px */
+.unread-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  margin-bottom: 0.5rem;
+}
+
+.unread-summary strong {
+  font-family: var(--font-serif);
+  font-size: 1.9rem;
+  color: var(--clay-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.unread-summary span {
+  font-size: var(--fs-small);
+  color: var(--ink-faint);
+}
+
+.rail-desc {
+  font-size: var(--fs-small);
+  color: var(--ink-muted);
+  margin-bottom: 0.75rem;
+}
+
+.rail-full-btn {
+  width: 100%;
+}
+
+.rail-link-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.rail-nav-item {
+  padding: 0.48rem 0.65rem;
+  border-radius: var(--br-8);
+  font-size: var(--fs-meta);
+  color: var(--ink-muted);
+  background: var(--bg-sunken);
+}
+
+.rail-nav-item:hover {
+  color: var(--clay-dark);
+}
+
 @media (max-width: 820px) {
   .chip,
   .btn-sm {
@@ -251,7 +351,6 @@ onMounted(load)
   }
 }
 
-/* 窄屏卡片内边距收窄（与全局 .topic-card 口径一致） */
 @media (max-width: 480px) {
   .notice-card {
     padding: 1.05rem 1.1rem;

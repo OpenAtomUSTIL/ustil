@@ -250,6 +250,14 @@ function processHtml(html: string, preview: boolean, theme?: 'light' | 'dark'): 
     row.appendChild(el)
   }
   if (theme) applyPictureTheme(doc, theme)
+  // 非预览模式下为 h2/h3 生成确定性锚点 id，与 extractMarkdownHeadings 序号对齐，支持详情页目录 TOC 跳转与高亮
+  if (!preview) {
+    let headingIdx = 0
+    for (const heading of Array.from(doc.body.querySelectorAll('h2, h3'))) {
+      heading.id = `md-heading-${headingIdx}`
+      headingIdx += 1
+    }
+  }
   return doc.body.innerHTML
 }
 

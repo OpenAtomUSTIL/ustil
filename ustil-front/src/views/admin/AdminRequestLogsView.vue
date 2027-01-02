@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* 接口日志：GET /admin/request-logs，createdAt desc；method 下拉 + 用户 ID 过滤 */
+/* 接口日志：GET /admin/request-logs，createdAt desc；method 下拉 + 用户 ID 过滤，详情复用 AdminDrawer */
 import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
@@ -8,6 +8,9 @@ import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import LogDetailModal from '@/components/LogDetailModal.vue'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import { formatDateTime } from '@/utils/format'
 
 const METHOD_OPTIONS = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] as const
@@ -21,6 +24,16 @@ const data = ref<Page<RequestLogItem> | null>(null)
 const loading = ref(true)
 const error = ref('')
 const detailLog = ref<RequestLogItem | null>(null)
+
+const columns: AdminColumn<RequestLogItem>[] = [
+  { key: 'path', label: '路径', primary: true, format: (l) => l.path },
+  { key: 'method', label: '方法', format: (l) => l.method },
+  { key: 'statusCode', label: '状态码', format: (l) => String(l.statusCode) },
+  { key: 'durationMs', label: '耗时', format: (l) => `${l.durationMs} ms` },
+  { key: 'createdAt', label: '时间', format: (l) => formatDateTime(l.createdAt) },
+  { key: 'userEmail', label: '用户', secondary: true, format: (l) => l.userEmail ?? '—' },
+  { key: 'ip', label: 'IP', secondary: true, format: (l) => l.ip },
+]
 
 function methodBadge(method: string): string {
   switch (method) {
@@ -41,7 +54,6 @@ function statusClass(code: number): string {
   return 'badge-gray'
 }
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -92,63 +104,49 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>接口日志</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 条</span>
-    </div>
+    <AdminPageHeader title="接口日志" :count-label="data ? `共 ${data.total} 条` : ''" />
 
-    <form class="admin-filters" role="search" @submit.prevent="search">
-      <div class="field">
-        <select v-model="methodFilter" aria-label="请求方法">
-          <option value="">全部方法</option>
-          <option v-for="m in METHOD_OPTIONS" :key="m" :value="m">{{ m }}</option>
-        </select>
-      </div>
-      <div class="field">
-        <input v-model="userIdFilter" type="search" placeholder="UUID / 邮箱 / 用户名 / 手机号" aria-label="UUID / 邮箱 / 用户名 / 手机号">
-      </div>
-      <button class="btn btn-secondary" type="submit">搜索</button>
-      <button class="btn btn-ghost" type="button" @click="reset">重置</button>
-    </form>
+    <AdminFilterBar @submit="search">
+      <select v-model="methodFilter" aria-label="请求方法">
+        <option value="">全部方法</option>
+        <option v-for="m in METHOD_OPTIONS" :key="m" :value="m">{{ m }}</option>
+      </select>
+      <input v-model="userIdFilter" type="search" placeholder="UUID / 邮箱 / 用户名 / 手机号" aria-label="UUID / 邮箱 / 用户名 / 手机号">
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">搜索</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="reset">重置</button>
+      </template>
+    </AdminFilterBar>
 
     <div v-if="error" class="form-error">{{ error }}</div>
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="没有匹配的日志" hint="换个筛选条件试试" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>方法</th>
-            <th>路径</th>
-            <th>状态码</th>
-            <th>用户</th>
-            <th>IP</th>
-            <th>耗时</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="log in data.items" :key="log.id">
-            <td :title="log.createdAt">{{ formatDateTime(log.createdAt) }}</td>
-            <td><span class="badge" :class="methodBadge(log.method)">{{ log.method }}</span></td>
-            <td class="path" :title="log.path">{{ log.path }}</td>
-            <td>
-              <span class="badge status-code" :class="statusClass(log.statusCode)">{{ log.statusCode }}</span>
-            </td>
-            <td class="mono">{{ log.userEmail ?? '—' }}</td>
-            <td class="mono">{{ log.ip }}</td>
-            <td class="mono">{{ log.durationMs }} ms</td>
-            <td>
-              <button class="btn btn-sm btn-ghost" type="button" @click="detailLog = log">详情</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(log) => log.id"
+      :has-actions="true"
+      detail-title="请求日志详情"
+    >
+      <template #cell-method="{ row }">
+        <span class="badge" :class="methodBadge(row.method)">{{ row.method }}</span>
+      </template>
+      <template #cell-path="{ row }"><span class="path" :title="row.path">{{ row.path }}</span></template>
+      <template #cell-statusCode="{ row }">
+        <span class="badge status-code" :class="statusClass(row.statusCode)">{{ row.statusCode }}</span>
+      </template>
+      <template #cell-userEmail="{ row }"><span class="mono">{{ row.userEmail ?? '—' }}</span></template>
+      <template #cell-ip="{ row }"><span class="mono">{{ row.ip }}</span></template>
+      <template #cell-durationMs="{ row }"><span class="mono">{{ row.durationMs }} ms</span></template>
+      <template #actions="{ row }">
+        <button class="btn btn-sm btn-ghost" type="button" @click="detailLog = row">详情</button>
+      </template>
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
 
     <LogDetailModal
       v-if="detailLog"
@@ -169,17 +167,13 @@ onMounted(load)
 </template>
 
 <style scoped>
-/* 业务独有：路径列 mono 截断 */
 .path {
   font-family: var(--font-mono);
   font-size: 0.82em;
   color: var(--ink-muted);
-  max-width: 22rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
-/* 业务需要：状态码列等宽居中（配色由 badge 色调类提供） */
 .status-code {
   justify-content: center;
   min-width: 2.6rem;

@@ -11,7 +11,7 @@ import { CRYPTO_MASTER_KEY } from '../src/common/crypto/crypto.service';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../src/common/guards/roles.guard';
 import { Role } from '../src/common/decorators/roles.decorator';
-import { AppConfig, configuration } from '../src/config/configuration';
+import { AppConfig, configuration, defaultAiConfig, defaultRagConfig } from '../src/config/configuration';
 import { UserStatus } from '../src/db/schema';
 import { AdminFilesController } from '../src/modules/admin/admin-files.controller';
 import { AdminFilesService } from '../src/modules/admin/admin-files.service';
@@ -54,6 +54,8 @@ const testConfig: AppConfig = {
     api: { secretId: '', secretKey: '', region: 'ap-guangzhou' },
     smtp: { host: '', port: 465, user: '', pass: '' },
   },
+  rag: defaultRagConfig,
+  ai: defaultAiConfig,
 };
 
 const ASSIGNMENT_ID = '01890a5d-ac96-7000-8000-0000000000b1';

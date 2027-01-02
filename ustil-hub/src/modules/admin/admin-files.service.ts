@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { validate as isUuid } from 'uuid';
 import { CurrentAuthUser } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/decorators/roles.decorator';
@@ -8,6 +8,7 @@ import { Page } from '../../common/dto/page';
 import { requireRole } from '../../common/permissions';
 import { AuditLogService } from '../audit/audit-log.service';
 import { AssignmentsService } from '../assignments/assignments.service';
+import { ResourcesService } from '../resources/resources.service';
 import { AttachmentRow } from '../storage/attachments.repository';
 import { sanitizeOriginalFileName } from '../storage/file-name';
 import { UploadsService } from '../storage/uploads.service';
@@ -37,6 +38,7 @@ export class AdminFilesService {
     private readonly usersService: UsersService,
     private readonly assignmentsService: AssignmentsService,
     private readonly auditLogService: AuditLogService,
+    @Optional() private readonly resourcesService?: ResourcesService,
   ) {}
 
   private isImage(fileName: string): boolean {
@@ -79,8 +81,9 @@ export class AdminFilesService {
       .filter((entry) => entry.attachment)
       .map((entry) => (entry.attachment as AttachmentRow).key);
 
-    const [usedBySubmissions, referencedKeys, uploaderEmails, avatarSizes] = await Promise.all([
+    const [usedBySubmissions, usedByResources, referencedKeys, uploaderEmails, avatarSizes] = await Promise.all([
       this.assignmentsService.listUsedAttachmentIds(attachmentIds),
+      this.resourcesService ? this.resourcesService.listUsedAttachmentIds(attachmentIds) : Promise.resolve(new Set<string>()),
       this.usersService.findAvatarReferencedKeys(attachmentKeys),
       this.usersService.getEmailsByIds([
         ...entries
@@ -119,7 +122,7 @@ export class AdminFilesService {
           uploaderId: row.uploaderId,
           uploaderEmail: uploaderEmails.get(row.uploaderId) ?? null,
           isImage: this.isImage(safeFileName),
-          referenced: usedBySubmissions.has(row.id) || referencedKeys.has(row.key),
+          referenced: usedBySubmissions.has(row.id) || usedByResources.has(row.id) || referencedKeys.has(row.key),
           createdAt: row.createdAt.toISOString(),
         };
       }
@@ -184,6 +187,10 @@ export class AdminFilesService {
       const stored = await this.uploadsService.readAttachment(row.id);
       return { ...stored, fileName: stored.fileName ?? fileName };
     }
+    if (row.key.startsWith('resource-') && this.resourcesService) {
+      const downloaded = await this.resourcesService.downloadAttachment(row.id, actor);
+      return { ...downloaded, fileName: downloaded.fileName ?? fileName };
+    }
     const downloaded = await this.assignmentsService.downloadAttachment(row.id, actor);
     return { ...downloaded, fileName: downloaded.fileName ?? fileName };
   }
@@ -214,11 +221,12 @@ export class AdminFilesService {
     if (!row) {
       throw new NotFoundException('文件不存在');
     }
-    const [usedBySubmissions, referencedKeys] = await Promise.all([
+    const [usedBySubmissions, usedByResources, referencedKeys] = await Promise.all([
       this.assignmentsService.listUsedAttachmentIds([row.id]),
+      this.resourcesService ? this.resourcesService.listUsedAttachmentIds([row.id]) : Promise.resolve(new Set<string>()),
       this.usersService.findAvatarReferencedKeys([row.key]),
     ]);
-    if (usedBySubmissions.has(row.id) || referencedKeys.has(row.key)) {
+    if (usedBySubmissions.has(row.id) || usedByResources.has(row.id) || referencedKeys.has(row.key)) {
       throw new ConflictException('文件使用中，不可删除');
     }
     await this.uploadsService.removeAttachment(row.id);

@@ -13,7 +13,7 @@ import { PaginationQueryDto } from '../src/common/dto/pagination-query.dto';
 import { appValidationPipe } from '../src/common/pipes/app-validation.pipe';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../src/common/guards/roles.guard';
-import { AppConfig, configuration } from '../src/config/configuration';
+import { AppConfig, configuration, defaultAiConfig, defaultRagConfig } from '../src/config/configuration';
 import { UserStatus } from '../src/db/schema';
 import { JwtStrategy } from '../src/modules/auth/strategies/jwt.strategy';
 import { UsersService } from '../src/modules/users/users.service';
@@ -53,6 +53,8 @@ const testConfig: AppConfig = {
     api: { secretId: '', secretKey: '', region: 'ap-guangzhou' },
     smtp: { host: '', port: 465, user: '', pass: '' },
   },
+  rag: defaultRagConfig,
+  ai: defaultAiConfig,
 };
 
 @Controller('probe')

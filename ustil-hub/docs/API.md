@@ -765,57 +765,99 @@ TagView = { id: string; name: string; count: number }
 
 ---
 
-## 7. 资源库 `/api/v1/resources`
+## 7. 资料库 `/api/v1/resources`
 
-外链资源，分类枚举：`GITHUB | EXAM | EBOOK | DOCUMENT | OTHER`。
+支持**外部链接 + 私有受控附件上传**，9 大分类枚举：`ROADMAP | TUTORIAL | GITHUB | COMPETITION | DOCUMENT | EBOOK | EXAM | TOOL | OTHER`；审核状态枚举：`PENDING | PUBLISHED | REJECTED`。
+- 发布与审核规则：`VISITOR` 仅可浏览已发布资料，禁止投稿（403）；`MEMBER` 投稿进入 `PENDING` 待审并通知 `WHEEL/ADMIN`，负责人审核通过后转 `PUBLISHED` 并同步入 RAG；`ALUMNI / WHEEL / ADMIN` 创建直接 `PUBLISHED`；未发布资料不进入普通列表、个人公开置顶/热力图及 RAG 知识库。
 
-### 7.1 资源列表 `GET /api/v1/resources`
+### 7.1 资料列表 `GET /api/v1/resources`
 
 - 权限：🔐 登录
-- 查询参数：`page`、`pageSize`、`category`、`keyword`（≤100，标题/描述模糊匹配；或命中创建者用户名/昵称，其资料一并命中）、`tag`（≤30）、`creatorId`（uuid / 用户名 / 邮箱 / 手机号，解析不到返回空列表）
-- 成功：`200`，返回 `Page<ResourceItem>`
+- 查询参数：`page`、`pageSize`、`category`（9 分类之一）、`keyword`（≤100，标题/描述模糊匹配；或命中创建者用户名/昵称）、`tag`（≤30）、`creatorId`（uuid / 用户名 / 邮箱 / 手机号，解析不到返回空列表）、`sort`（`latest | oldest | title`，默认 `latest`，置顶资料始终优先）
+- 成功：`200`，返回 `Page<ResourceItem>`（普通查询仅返回 `status='PUBLISHED'`）
   ```ts
   ResourceItem = {
     id, slug, title,
     description: string | null,
-    url: string,
-    category: 'GITHUB' | 'EXAM' | 'EBOOK' | 'DOCUMENT' | 'OTHER',
+    url: string | null,
+    category: 'ROADMAP' | 'TUTORIAL' | 'GITHUB' | 'COMPETITION' | 'DOCUMENT' | 'EBOOK' | 'EXAM' | 'TOOL' | 'OTHER',
+    status: 'PENDING' | 'PUBLISHED' | 'REJECTED',
+    reviewNote: string | null, reviewedAt: string | null,
+    pinned: boolean, pinnedAt: string | null,
     tags: string[],
     creatorId: string, creatorName: string, creatorUsername: string,
+    attachment: AttachmentView | null,
     createdAt, updatedAt
   }
   ```
 
-### 7.2 资源详情 `GET /api/v1/resources/:id`
+### 7.2 分类计数 `GET /api/v1/resources/categories`
+
+- 权限：🔐 登录
+- 成功：`200`，返回 9 个分类实时已发布数量 `Record<ResourceCategory, number>`
+
+### 7.3 我的投稿 `GET /api/v1/resources/mine`
+
+- 权限：🛡️ `MEMBER`、`ALUMNI`、`WHEEL`、`ADMIN`（`VISITOR` 403）
+- 查询参数：`page`、`pageSize`
+- 成功：`200`，返回 `Page<ResourceItem>`（含本人全部状态 `PENDING/PUBLISHED/REJECTED`）
+
+### 7.4 待审队列 `GET /api/v1/resources/pending`
+
+- 权限：🛡️ 仅 `WHEEL`、`ADMIN`
+- 查询参数：`page`、`pageSize`
+- 成功：`200`，返回 `Page<ResourceItem>`（`status='PENDING'`，按最早提交优先）
+
+### 7.5 附件下载 `GET /api/v1/resources/files/:attachmentId`
+
+- 权限：🔐 登录（已发布资料附件全员可下；未发布资料附件仅投稿人与 `WHEEL/ADMIN` 可下，否则 403）
+- 成功：`200`，二进制流（`Content-Disposition: attachment`）
+
+### 7.6 资料详情 `GET /api/v1/resources/:id`
 
 - 权限：🔐 登录
 - 路径参数：`id` = uuid 或 **slug**
+- 说明：未发布资料（`PENDING/REJECTED`）仅投稿人与 `WHEEL/ADMIN` 可见，其他人返回 404
 - 成功：`200`，返回 `ResourceItem`
 
-### 7.3 创建资源 `POST /api/v1/resources`
+### 7.7 创建/投稿资料 `POST /api/v1/resources`
 
-- 权限：🛡️ 仅 `WHEEL`、`ADMIN`
-- 请求体：
+- 权限：🛡️ `MEMBER`、`ALUMNI`、`WHEEL`、`ADMIN`（`VISITOR` 403）
+- 请求体（支持 `application/json` 或 `multipart/form-data` 含 `file` 字段）：
   ```json
   {
     "title": "≤200 字符",
-    "description": "可选，≤2000 字符",
-    "url": "合法链接（含协议，≤2048）",
-    "category": "GITHUB | EXAM | EBOOK | DOCUMENT | OTHER",
-    "tags": ["≤10 项，每项 ≤30 字符"]
+    "description": "可选，≤4000 字符（支持 Markdown）",
+    "url": "可选，合法 http(s) 链接（≤2048）；外链与上传文件至少提供一项",
+    "category": "ROADMAP | TUTORIAL | GITHUB | COMPETITION | DOCUMENT | EBOOK | EXAM | TOOL | OTHER",
+    "tags": ["≤10 项，每项 ≤30 字符"],
+    "pinned": false
   }
   ```
+- 附件白名单：`pdf/doc/docx/ppt/pptx/xls/xlsx/txt/md/epub/zip/tar/gz/png/jpg/jpeg`，单文件 ≤ 10MB
 - 成功：`201`，返回 `ResourceItem`
 
-### 7.4 编辑资源 `PATCH /api/v1/resources/:id`
+### 7.8 编辑资料 `PATCH /api/v1/resources/:id`
 
-- 权限：👤 创建者本人或 🛡️ `ADMIN`
-- 请求体（字段可选）：`{ "title"?, "description"?, "url"?, "category"?, "tags"? }`
+- 权限：👤 投稿者本人（`MEMBER` 仅可编辑未发布/被拒条目，被拒条目保存后自动回到 `PENDING`）或 🛡️ `WHEEL`、`ADMIN`
+- 请求体（支持 JSON 或 multipart 含 `file`，字段可选）：`{ "title"?, "description"?, "url"?, "category"?, "tags"?, "pinned"?, "removeAttachment"? }`
 - 成功：`200`，返回 `ResourceItem`
 
-### 7.5 删除资源 `DELETE /api/v1/resources/:id`
+### 7.9 置顶 / 取消置顶 `POST /api/v1/resources/:id/pin`
 
-- 权限：👤 创建者本人或 🛡️ `ADMIN`
+- 权限：🛡️ 仅 `WHEEL`、`ADMIN`
+- 请求体：`{ "pinned": true }`
+- 成功：`200`，返回 `ResourceItem`
+
+### 7.10 审核资料 `POST /api/v1/resources/:id/review`
+
+- 权限：🛡️ 仅 `WHEEL`、`ADMIN`
+- 请求体：`{ "action": "approve" | "reject" | "unpublish", "note"? }`（`reject` 时 `note` 必填）
+- 成功：`200`，返回 `ResourceItem`
+
+### 7.11 删除资料 `DELETE /api/v1/resources/:id`
+
+- 权限：👤 投稿者本人（`MEMBER` 仅限未发布条目）或 🛡️ `WHEEL`、`ADMIN`
 - 成功：`204`（软删进回收站，可经 11.12 还原）
 
 ---
@@ -1121,6 +1163,97 @@ TagView = { id: string; name: string; count: number }
 
 ---
 
+## 16. RAG 知识库管理（v13.0 阶段二）
+
+> 权限统一：🔐 `WHEEL`、`ADMIN`（`VISITOR` / `MEMBER` / `ALUMNI` 均 `403`，未登录 `401`）。  
+> 底层隔离与红线：外部存储为阿里云百炼知识库（`RAG_DRIVER=bailian|none`），物理分为公开库（`PUBLIC_ALL`：文章/公告/讨论与回复/资料库）与成员库（`MEMBER_PLUS`：作业题面）；用户 PII、作业提交与附件、待审/隐藏/软删内容、运营日志绝对禁止入 RAG。同步采用本地 `rag_sync_tasks` 出站表 + `SchedulerService` 定时消费，异常不影响主业务读写。
+
+### 16.1 驱动状态与同步统计 `GET /api/v1/admin/rag/status`
+
+- 成功：`200`
+  ```ts
+  {
+    driver: 'bailian' | 'none',
+    health: { driver, ok: boolean, detail: string, checkedAt: string },
+    counts: { PENDING: number, SYNCED: number, FAILED: number, DELETED: number },
+    pendingTasks: number,
+    bySourceType: { ARTICLE, ANNOUNCEMENT, ISSUE, ISSUE_REPLY, RESOURCE, ASSIGNMENT },
+    rebuilding: boolean
+  }
+  ```
+
+### 16.2 同步记录分页 `GET /api/v1/admin/rag/records`
+
+- 查询参数：`page`（默认 1）、`pageSize`（默认 20，上限 100）、`sourceType?`（`ARTICLE|ANNOUNCEMENT|ISSUE|ISSUE_REPLY|RESOURCE|ASSIGNMENT`）、`syncStatus?`（`PENDING|SYNCED|FAILED|DELETED`）、`keyword?`（≤100）
+- 成功：`200`，返回 `Page<RagSyncRecordView>`（字段全为 camelCase，时间均为 ISO 8601 UTC）
+
+### 16.3 单条重试 `POST /api/v1/admin/rag/records/:id/retry`
+
+- 路径参数：`id`（uuid）
+- 成功：`201`，返回重置为 `PENDING` 并重新入队后的 `RagSyncRecordView`；不存在 `404`
+
+### 16.4 触发重建 `POST /api/v1/admin/rag/rebuild`
+
+- 请求体：`{ "sourceType"?: "ARTICLE" | "ANNOUNCEMENT" | "ISSUE" | "ISSUE_REPLY" | "RESOURCE" | "ASSIGNMENT" }`（省略则全量扫描 5 类有效可见内容，按 `contentHash` 幂等跳过未变更项；未声明字段 `400`）
+- 成功：`200`，返回 `{ "enqueued": number, "sourceTypes": RagSourceType[] }`；已有重建执行中 `409`
+
+### 16.5 管理员检索测试器 `POST /api/v1/admin/rag/test-search`
+
+- 请求体：`{ "query": string(1..200), "role": "VISITOR"|"MEMBER"|"ALUMNI"|"WHEEL"|"ADMIN", "topK"?: number(1..20, 默认5), "sourceTypes"?: RagSourceType[] }`
+- 说明：按指定模拟角色调用 `RagService.search()`——`VISITOR` 绝不可命中 `ASSIGNMENT`，命中后回查 PostgreSQL 实时状态；百炼不可用/未启用时自动降级站内关键词检索并返回 `degraded: true`
+- 成功：`200`
+  ```ts
+  {
+    role: Role,
+    query: string,
+    degraded: boolean,
+    degradedReason: string | null,
+    message: string | null,
+    hits: Array<{
+      docKey, sourceType, sourceId, slug, title, excerpt, score, visibility, urlPath
+    }>
+  }
+  ```
+
+---
+
+## 17. 简易 AI 助手与后台 AI 治理（v13.0 阶段三）
+
+> **全局角色门禁（已拍板）**：`/api/v1/ai/*` 与 `/api/v1/users/me/ai-config*` / `ai-usage` 统一限制为 `MEMBER / ALUMNI / WHEEL / ADMIN`，`VISITOR` 无论是否配置个人 API Key 一律 `403`「临时访客无权使用 AI 助手」。AI 发信已于 2026-12-31 拍板移除。
+
+### 17.1 AI 对话 `POST /api/v1/ai/chat`
+
+- 权限：🔐 `MEMBER / ALUMNI / WHEEL / ADMIN`（`VISITOR` `403`）
+- 请求体：`{ "message": string(1..4000), "conversationId"?: uuid, "useRag"?: boolean, "modelMode"?: "general"|"personal", "stream"?: boolean, "sourceContext"?: { "type": "ARTICLE"|"ISSUE"|"ASSIGNMENT"|"ANNOUNCEMENT", "id": string } }`（未声明字段 `400`）
+- 响应：
+  - `stream: true`：`200`，`Content-Type: text/event-stream`，依次推送 `meta`、`delta`、`done`（异常时 `error`）；
+  - `stream: false`（默认）：`201`，返回 `{ conversationId, messageId, reply, citations, model, modelMode, usage, degradedRag, degradedRagMessage }`
+- 配额与错误：通用模型超每日次数/Token 或全站熔断时 `429` 并附结构化 `quota`；通用模型未配置 `503`；个人 BYOK 失败明确报错，**绝不静默回退消耗站点通用额度**。
+
+### 17.2 会话管理与配额
+
+- `GET /api/v1/ai/conversations?page=1&pageSize=20` → `Page<AiConversationSummaryView>`
+- `GET /api/v1/ai/conversations/:id` → `AiConversationDetailView`（仅本人，越权或不存在 `404`）
+- `DELETE /api/v1/ai/conversations/:id` → `204`
+- `DELETE /api/v1/ai/conversations` → `200` `{ "deletedConversations": number }`
+- `GET /api/v1/ai/quota` → `{ role, preferredMode, personalConfigured, personalEnabled, personalModel, generalConfigured, generalModel, dailyCallUsed, dailyCallLimit, dailyTokenUsed, dailyTokenLimit, globalCircuitOpen, globalCallUsed, globalCallLimit, globalTokenUsed, globalTokenLimit }`
+
+### 17.3 个人模型配置与用量（BYOK）
+
+- `GET /api/v1/users/me/ai-config` → `{ mode, enabled, configured, apiKeyMasked, provider, baseUrl, model, temperature, maxTokens, presets, updatedAt }`（**严禁回显明文 Key**）
+- `PUT /api/v1/users/me/ai-config` → 同上；`apiKey` 经 v10.0 信封加密入库；`baseUrl` 强制 `https://`（开发模式可显式放行 `http://`）并经 DNS/SSRF 防护拦截私网、回环、云元数据与内网域名（违规 `400`）；`clearApiKey: true` 清空密钥并切回 `general`
+- `POST /api/v1/users/me/ai-config/test`：`{ provider?, baseUrl?, apiKey?, model }` → `{ ok, model, latencyMs, replyPreview }`（短超时 10s，不回传原始上游堆栈或 key）
+- `GET /api/v1/users/me/ai-usage?days=30` → `{ days, totalCalls, totalTokens, generalCalls, personalCalls, byDay }`
+- `DELETE /api/v1/users/me/ai-usage` → `{ deletedConversations }`
+
+### 17.4 后台 AI 治理（`WHEEL` / `ADMIN`）
+
+- `GET /api/v1/admin/ai/quotas` → `{ roles, usedTodayByRole, globalToday, visitorDisabled: true }`
+- `PUT /api/v1/admin/ai/quotas`：`{ roles?: [{ role: "MEMBER"|"ALUMNI"|"WHEEL"|"ADMIN", dailyCallLimit, dailyTokenLimit }], globalDailyCallLimit?, globalDailyTokenLimit? }` → 更新后视图（记 `audit_logs`）
+- `GET /api/v1/admin/ai/stats` → `{ generalConfigured, generalModel, globalCircuitOpen, today, byRole, last7Days, activePersonalConfigs, visitorDisabled: true }`
+
+---
+
 ## 附录：权限矩阵（速查）
 
 | 能力 | VISITOR | MEMBER | ALUMNI | WHEEL | ADMIN |
@@ -1151,6 +1284,9 @@ TagView = { id: string; name: string; count: number }
 | 剔除学员（删 `MEMBER`/`VISITOR`） | ❌ | ❌ | ❌ | ✅ | ✅ |
 | 改角色（任免 `WHEEL` 等）、封禁账号 | ❌ | ❌ | ❌ | ❌ | ✅ |
 | 后台：统计 / 文件 / 回收站 / 评论 / 在线 / 日志 / 接口清单 | ❌ | ❌ | ❌ | ✅ | ✅ |
+| 后台：RAG 知识库管理（状态/明细/重试/重建/测试检索） | ❌ | ❌ | ❌ | ✅ | ✅ |
+| AI 助手：对话 / 会话 / 配额 / 个人模型 BYOK / 用量 | ❌ | ✅ | ✅ | ✅ | ✅ |
+| 后台：AI 配额与用量治理（`/admin/ai/*`） | ❌ | ❌ | ❌ | ✅ | ✅ |
 
 补充规则：
 - 所有涉及"本人"的操作在 service 层校验归属（`authorId === currentUser.id` 等），前端隐藏按钮不构成权限。

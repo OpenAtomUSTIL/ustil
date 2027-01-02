@@ -4,12 +4,15 @@ import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
 import type { ArticleListItem, Page } from '@/api/types'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
+import { useToastStore } from '@/stores/toast'
+import { contentPathId } from '@/utils/content-path'
+import { formatDateTime, roleLabel } from '@/utils/format'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import MarkdownBody from '@/components/MarkdownBody.vue'
-import { useToastStore } from '@/stores/toast'
-import { formatDateTime, roleLabel } from '@/utils/format'
 
 const page = ref(1)
 const pageSize = 20
@@ -24,8 +27,8 @@ const rejectNote = ref('')
 const acting = ref(false)
 
 const toast = useToastStore()
+const summary = useAdminSummaryStore()
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -36,6 +39,7 @@ async function load(): Promise<void> {
     const result = await adminApi.listPendingArticles({ page: page.value, pageSize })
     if (version !== loadVersion) return
     data.value = result
+    summary.setPendingArticles(result.total)
     const lastPage = Math.max(1, Math.ceil(data.value.total / pageSize))
     if (page.value > lastPage) {
       page.value = lastPage
@@ -101,10 +105,7 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>文章审核</h2>
-      <span v-if="data" class="hint">待审 {{ data.total }} 篇</span>
-    </div>
+    <AdminPageHeader title="文章审核" :count-label="data ? `待审 ${data.total} 篇` : ''" />
 
     <LoadingState v-if="loading" />
     <EmptyState v-else-if="error" title="加载失败" :hint="error">
@@ -142,7 +143,8 @@ onMounted(load)
             <button class="btn btn-ghost btn-sm" type="button" :disabled="acting" @click="startReject(item)">
               拒绝
             </button>
-            <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'article-detail', params: { id: item.id } }">
+            <!-- v13.0 修复：详情链接使用统一去 ID 化口径 contentPathId(item) -->
+            <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'article-detail', params: { id: contentPathId(item) } }">
               查看全文
             </RouterLink>
           </template>
@@ -166,26 +168,31 @@ onMounted(load)
   flex-direction: column;
   gap: 1rem;
 }
+
 .review-card {
   background: var(--bg-raised);
   border: var(--bw-sm) solid var(--border);
-  border-radius: var(--br-8);
+  border-radius: var(--br-12);
   padding: 1rem 1.25rem;
 }
+
 .rc-head {
   display: flex;
   align-items: baseline;
   gap: 0.75rem;
   flex-wrap: wrap;
 }
+
 .rc-head h3 {
   margin: 0;
   font-size: 1.05rem;
 }
+
 .rc-author {
   font-size: 0.85rem;
   color: var(--ink-muted);
 }
+
 .rc-meta {
   display: flex;
   gap: 1rem;
@@ -193,9 +200,11 @@ onMounted(load)
   color: var(--ink-faint);
   flex-wrap: wrap;
 }
+
 .rc-tags {
   color: var(--accent);
 }
+
 .rc-actions {
   display: flex;
   align-items: center;
@@ -203,25 +212,23 @@ onMounted(load)
   margin-top: 0.75rem;
   flex-wrap: wrap;
 }
+
 .reject-input {
   padding: 0.35rem 0.65rem;
   border: var(--bw-sm) solid var(--border-strong);
   border-radius: var(--br-6);
   font-size: 0.85rem;
-  /* 弹性宽度：容器不足 220px 时不溢出（配合 480px 档整行占满） */
   width: 220px;
   max-width: 100%;
 }
 
 @media (max-width: 820px) {
-  /* 字号锁定 16px：小于 16px 时 iOS 聚焦会自动放大页面 */
   .reject-input {
     font-size: 16px;
   }
 }
 
 @media (max-width: 480px) {
-  /* 窄屏拒绝原因输入整行占满，按钮换行另起 */
   .reject-input {
     width: 100%;
   }

@@ -141,4 +141,22 @@ export class AnnouncementsRepository {
       .returning();
     return rows[0] ?? null;
   }
+
+  async findActiveByIds(ids: string[]): Promise<AnnouncementRow[]> {
+    if (ids.length === 0) return [];
+    return db
+      .select()
+      .from(announcements)
+      .where(and(inArray(announcements.id, ids), isNull(announcements.deletedAt)));
+  }
+
+  async listActive(limit: number, offset: number): Promise<AnnouncementRow[]> {
+    return db
+      .select()
+      .from(announcements)
+      .where(isNull(announcements.deletedAt))
+      .orderBy(announcements.createdAt)
+      .limit(limit)
+      .offset(offset);
+  }
 }

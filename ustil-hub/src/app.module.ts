@@ -7,6 +7,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AdminModule } from './modules/admin/admin.module';
+import { AiModule } from './modules/ai/ai.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { ArticlesModule } from './modules/articles/articles.module';
 import { AssignmentsModule } from './modules/assignments/assignments.module';
@@ -14,6 +15,8 @@ import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { IssuesModule } from './modules/issues/issues.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { RagModule } from './modules/rag/rag.module';
+import { RagOutboxModule } from './modules/rag/rag-outbox.module';
 import { ResourcesModule } from './modules/resources/resources.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { TagsModule } from './modules/tags/tags.module';
@@ -28,9 +31,12 @@ import { UsersModule } from './modules/users/users.module';
       validationOptions: { abortEarly: false },
     }),
     StorageModule,
+    RagOutboxModule,
     UsersModule,
     AdminModule,
     AuthModule,
+    RagModule,
+    AiModule,
     ArticlesModule,
     AssignmentsModule,
     IssuesModule,

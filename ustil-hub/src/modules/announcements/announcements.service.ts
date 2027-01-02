@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { CurrentAuthUser } from '../../common/decorators/current-user.decorator';
 import { Page } from '../../common/dto/page';
 import { Role } from '../../common/decorators/roles.decorator';
@@ -6,6 +6,7 @@ import { requireRole } from '../../common/permissions';
 import { insertWithUniqueSlug } from '../../common/utils/identifiers';
 import { AuditLogService } from '../audit/audit-log.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RagOutboxService } from '../rag/rag-outbox.service';
 import { UsersService } from '../users/users.service';
 import { AnnouncementRow, AnnouncementsRepository } from './announcements.repository';
 import { AnnouncementItem } from './announcements.views';
@@ -19,6 +20,7 @@ export class AnnouncementsService {
     private readonly usersService: UsersService,
     private readonly notificationsService: NotificationsService,
     private readonly auditLogService: AuditLogService,
+    @Optional() private readonly ragOutbox?: RagOutboxService,
   ) {}
 
   private toItem(row: AnnouncementRow, authorName: string, authorUsername: string): AnnouncementItem {
@@ -103,6 +105,7 @@ export class AnnouncementsService {
       targetId: row.id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ANNOUNCEMENT', row.id);
     return this.toItem(row, ...(await this.toAuthorPair(row)));
   }
 
@@ -141,6 +144,7 @@ export class AnnouncementsService {
       targetId: id,
       detail: { title: updated.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ANNOUNCEMENT', id);
     return this.toItem(updated, ...(await this.toAuthorPair(updated)));
   }
 
@@ -161,6 +165,7 @@ export class AnnouncementsService {
       targetId: id,
       detail: { title: row.title, content: row.content.slice(0, 200) },
     });
+    void this.ragOutbox?.enqueueDelete('ANNOUNCEMENT', id);
   }
 
   // ===== 回收站 =====
@@ -189,5 +194,27 @@ export class AnnouncementsService {
       targetId: id,
       detail: { title: row.title },
     });
+    void this.ragOutbox?.enqueueUpsert('ANNOUNCEMENT', id);
+  }
+
+  // ===== RAG 只读数据出口 =====
+
+  async findRagRowById(id: string): Promise<AnnouncementRow | null> {
+    return this.announcementsRepository.findById(id);
+  }
+
+  async findActiveRagRowsByIds(ids: string[]): Promise<AnnouncementRow[]> {
+    return this.announcementsRepository.findActiveByIds(ids);
+  }
+
+  async listActiveRagRows(limit: number, offset: number): Promise<AnnouncementRow[]> {
+    return this.announcementsRepository.listActive(limit, offset);
+  }
+
+  /** AI 助手上下文感知：仅返回可见公告的标题与正文摘要（排除软删） */
+  async findVisibleContextForAi(id: string): Promise<{ title: string; content: string } | null> {
+    const row = await this.announcementsRepository.findByIdOrSlug(id);
+    if (!row || row.deletedAt !== null) return null;
+    return { title: row.title, content: row.content.slice(0, 3000) };
   }
 }

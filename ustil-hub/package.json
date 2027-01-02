@@ -19,7 +19,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "seed:admin": "pnpm build && node dist/scripts/seed-admin.js",
+    "seed:resources": "pnpm build && node dist/scripts/seed-resources.js",
     "backfill:pii": "pnpm build && node dist/scripts/backfill-pii.js",
+    "backfill:rag": "pnpm build && node dist/scripts/backfill-rag.js",
     "repair:filenames": "pnpm build && node dist/scripts/repair-attachment-names.js"
   },
   "dependencies": {

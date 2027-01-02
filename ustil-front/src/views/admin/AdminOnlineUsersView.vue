@@ -3,10 +3,14 @@
 import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
-import type { OnlineUsersResult } from '@/api/types'
+import type { OnlineUserItem, OnlineUsersResult } from '@/api/types'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
+import { formatDateTime, roleLabel, timeAgo } from '@/utils/format'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import { formatDateTime, roleLabel, timeAgo } from '@/utils/format'
 
 const MIN_MINUTES = 1
 const MAX_MINUTES = 1440
@@ -15,8 +19,15 @@ const minutesInput = ref(15)
 const data = ref<OnlineUsersResult | null>(null)
 const loading = ref(true)
 const error = ref('')
+const summary = useAdminSummaryStore()
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<OnlineUserItem>[] = [
+  { key: 'nickname', label: '昵称', primary: true, format: (u) => u.nickname },
+  { key: 'role', label: '角色', format: (u) => roleLabel(u.role) },
+  { key: 'lastSeenAt', label: '最后活跃', format: (u) => `${timeAgo(u.lastSeenAt)} (${formatDateTime(u.lastSeenAt)})` },
+  { key: 'email', label: '邮箱', secondary: true, format: (u) => u.email ?? '—' },
+]
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -29,6 +40,7 @@ async function load(): Promise<void> {
     const result = await adminApi.getOnlineUsers(minutes)
     if (version !== loadVersion) return
     data.value = result
+    if (minutes === 15) summary.setOnlineTotal(result.total)
   } catch (err) {
     if (version !== loadVersion) return
     error.value = describeError(err)
@@ -42,14 +54,14 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>在线用户</h2>
-      <span v-if="data" class="hint">最近 {{ data.minutes }} 分钟活跃 {{ data.total }} 人</span>
-    </div>
+    <AdminPageHeader
+      title="在线用户"
+      :count-label="data ? `最近 ${data.minutes} 分钟活跃 ${data.total} 人` : ''"
+    />
 
-    <form class="admin-filters" role="search" @submit.prevent="load">
-      <div class="field">
-        <label class="minutes-label" for="online-minutes">活跃窗口（分钟）</label>
+    <AdminFilterBar @submit="load">
+      <label class="minutes-field" for="online-minutes">
+        <span>活跃窗口（分钟）</span>
         <input
           id="online-minutes"
           v-model.number="minutesInput"
@@ -58,9 +70,11 @@ onMounted(load)
           :max="MAX_MINUTES"
           step="1"
         >
-      </div>
-      <button class="btn btn-secondary" type="submit">刷新</button>
-    </form>
+      </label>
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">刷新</button>
+      </template>
+    </AdminFilterBar>
 
     <div v-if="error" class="state-box">
       <p class="form-error">{{ error }}</p>
@@ -73,48 +87,38 @@ onMounted(load)
       :hint="`最近 ${data?.minutes ?? minutesInput} 分钟内没有活跃记录`"
     />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>昵称</th>
-            <th>邮箱</th>
-            <th>角色</th>
-            <th>最后活跃</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in data.items" :key="item.userId">
-            <td>{{ item.nickname }}</td>
-            <td class="mono">{{ item.email ?? '—' }}</td>
-            <td><span class="role-badge" :data-role="item.role">{{ roleLabel(item.role) }}</span></td>
-            <td>
-              <span :title="formatDateTime(item.lastSeenAt)">{{ timeAgo(item.lastSeenAt) }}</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(item) => item.userId"
+      :has-actions="false"
+      detail-title="在线用户详情"
+    >
+      <template #cell-email="{ row }">
+        <span class="mono">{{ row.email ?? '—' }}</span>
+      </template>
+      <template #cell-role="{ row }">
+        <span class="role-badge" :data-role="row.role">{{ roleLabel(row.role) }}</span>
+      </template>
+      <template #cell-lastSeenAt="{ row }">
+        <span :title="formatDateTime(row.lastSeenAt)">{{ timeAgo(row.lastSeenAt) }}</span>
+      </template>
+    </AdminResponsiveTable>
   </div>
 </template>
 
 <style scoped>
-/* 业务独有：标签与数字输入同行排布（全局 .admin-filters .field 为纵向） */
-.admin-filters .field {
-  display: flex;
+.minutes-field {
+  display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-}
-
-.minutes-label {
   font-size: var(--fs-small);
   color: var(--ink-muted);
-  white-space: nowrap;
 }
 
-/* 业务独有：分钟数输入为紧凑数字框，覆盖全局 min-width */
-.admin-filters input {
-  width: 7rem;
+.minutes-field input {
+  width: 6.5rem;
   min-width: 0;
 }
 </style>

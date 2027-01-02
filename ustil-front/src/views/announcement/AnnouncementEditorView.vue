@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { contentPathId } from '@/utils/content-path'
-/* 公告新建/编辑独立页：编辑页作者或 ADMIN 才可保存，403 由后端明确报错并原样展示 */
+/* 公告新建/编辑独立页：统一 EditorShell（72rem + 底部粘性保存条） */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { describeError, isForbidden } from '@/api/error'
@@ -12,6 +12,7 @@ import type {
 } from '@/api/types'
 import AnnouncementForm from '@/components/AnnouncementForm.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import EditorShell from '@/components/layout/EditorShell.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import { useToastStore } from '@/stores/toast'
 
@@ -23,12 +24,18 @@ const isEdit = computed(() => route.name === 'announcement-edit')
 const announcementId = computed(() => String(route.params.id ?? ''))
 
 const recordId = ref('')
-
+const formRef = ref<InstanceType<typeof AnnouncementForm> | null>(null)
 const initial = ref<{ title: string; content: string; pinned: boolean } | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
 const formError = ref('')
+
+const crumbs = computed(() => [
+  { label: '首页', to: { name: 'home' } },
+  { label: '公告栏', to: { name: 'announcements' } },
+  { label: isEdit.value ? '编辑公告' : '发布公告' },
+])
 
 async function load(): Promise<void> {
   if (!isEdit.value) return
@@ -37,7 +44,6 @@ async function load(): Promise<void> {
   try {
     const item: AnnouncementItem = await announcementsApi.get(announcementId.value)
     recordId.value = item.id
-    // 旧 id 链接 → 301 到 slug 规范地址
     if (route.params.id !== contentPathId(item)) {
       void router.replace({ name: 'announcement-edit', params: { id: contentPathId(item) } })
     }
@@ -74,11 +80,14 @@ async function submit(
       await router.push({ name: 'announcements' })
     }
   } catch (err) {
-    // 保存失败保留输入，403 等后端原因原样展示
     formError.value = describeError(err)
   } finally {
     saving.value = false
   }
+}
+
+function triggerSubmit(): void {
+  formRef.value?.submit()
 }
 
 function cancel(): void {
@@ -87,10 +96,19 @@ function cancel(): void {
 </script>
 
 <template>
-  <div class="container compose-page">
-    <h1>{{ isEdit ? '编辑公告' : '发布公告' }}</h1>
-    <p class="lead">公告以 Markdown 书写，发布后展示在公告栏与首页。</p>
-
+  <EditorShell
+    :crumbs="crumbs"
+    :title="isEdit ? '编辑公告' : '发布公告'"
+    lead="公告以 Markdown 书写，发布后展示在公告栏与首页。"
+    :status-hint="isEdit ? '编辑模式' : '面向全站发布'"
+    status-tone="clay"
+    :submit-text="saving ? '保存中…' : isEdit ? '保存修改' : '发布公告'"
+    :submitting="saving"
+    :can-submit="!loading && !loadError && !saving"
+    :show-actions="!loading && !loadError"
+    @submit="triggerSubmit"
+    @cancel="cancel"
+  >
     <LoadingState v-if="loading" class="form-col" />
     <EmptyState v-else-if="loadError" title="加载失败" :hint="loadError">
       <p>
@@ -102,18 +120,19 @@ function cancel(): void {
     </EmptyState>
     <AnnouncementForm
       v-else
+      ref="formRef"
       :mode="isEdit ? 'edit' : 'create'"
       :initial="initial ?? undefined"
       :busy="saving"
       :error="formError"
+      hide-actions
       @submit="submit"
       @cancel="cancel"
     />
-  </div>
+  </EditorShell>
 </template>
 
 <style scoped>
-/* 窄屏触控目标：小按钮点按高度 ≥40px */
 @media (max-width: 820px) {
   .btn-sm {
     min-height: 2.5rem;

@@ -8,12 +8,17 @@ import type { IssueDetail, IssueStatus } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime, roleLabel, timeAgo } from '@/utils/format'
+import { extractMarkdownHeadings } from '@/utils/toc'
+import AiQuickCard from '@/components/AiQuickCard.vue'
 import AppAvatar from '@/components/AppAvatar.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import ContextRailCard from '@/components/layout/ContextRailCard.vue'
+import ContentLayout from '@/components/layout/ContentLayout.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import MarkdownBody from '@/components/MarkdownBody.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
+import MarkdownToc from '@/components/MarkdownToc.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TagsChips from '@/components/TagsChips.vue'
 
@@ -41,6 +46,13 @@ const canDelete = computed(() => auth.canAccessAdmin)
 
 const confirmDelete = ref(false)
 const deleting = ref(false)
+
+const tocHeadings = computed(() => extractMarkdownHeadings(issue.value?.content ?? ''))
+const aiContext = computed(() =>
+  issue.value
+    ? { type: 'ISSUE' as const, id: issue.value.id, title: issue.value.title }
+    : null,
+)
 
 async function removeIssue(): Promise<void> {
   if (deleting.value || !issue.value) return
@@ -130,8 +142,8 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="container">
-    <article v-if="issue" class="thread">
+  <ContentLayout v-if="issue" variant="detail">
+    <article class="thread issue-detail">
       <nav class="crumbs" aria-label="面包屑">
         <RouterLink :to="{ name: 'home' }">首页</RouterLink>
         <span>/</span>
@@ -140,7 +152,7 @@ onMounted(load)
         <span>正文</span>
       </nav>
 
-      <div class="thread-head">
+      <div class="thread-head detail-prose-limit">
         <div class="tc-top">
           <StatusBadge kind="issue" :value="issue.status" />
           <span v-if="issue.status === 'ANSWERED' && issue.answeredBy" class="tag tag-hash">
@@ -168,7 +180,6 @@ onMounted(load)
         </div>
       </div>
 
-      <!-- 变更状态：ADMIN / ALUMNI（显隐为体验优化，权限以后端为准） -->
       <div v-if="canChangeStatus" class="filter-bar status-toolbar">
         <label for="issue-status" class="status-label">讨论状态</label>
         <select id="issue-status" v-model="newStatus" class="select-sm">
@@ -196,7 +207,9 @@ onMounted(load)
       </div>
 
       <div class="post-block">
-        <MarkdownBody class="pb-body" :content="issue.content" />
+        <div class="detail-prose-limit">
+          <MarkdownBody class="pb-body" :content="issue.content" />
+        </div>
       </div>
 
       <section class="replies">
@@ -217,7 +230,9 @@ onMounted(load)
             <span class="r-time">{{ timeAgo(reply.createdAt) }}</span>
             <span class="r-floor">#{{ index + 1 }}</span>
           </div>
-          <MarkdownBody class="r-body" :content="reply.content" />
+          <div class="detail-prose-limit">
+            <MarkdownBody class="r-body" :content="reply.content" />
+          </div>
         </div>
       </section>
 
@@ -246,65 +261,222 @@ onMounted(load)
       </div>
     </article>
 
-    <LoadingState v-else-if="loading" class="thread-loading" />
+    <template #aside>
+      <ContextRailCard v-if="tocHeadings.length > 0" title="本页目录">
+        <MarkdownToc :headings="tocHeadings" />
+      </ContextRailCard>
+
+      <ContextRailCard title="讨论概览">
+        <dl class="meta-dl">
+          <div class="meta-dl-row">
+            <dt>状态</dt>
+            <dd><StatusBadge kind="issue" :value="issue.status" /></dd>
+          </div>
+          <div class="meta-dl-row">
+            <dt>回复数</dt>
+            <dd>{{ issue.replyCount }} 条</dd>
+          </div>
+          <div class="meta-dl-row">
+            <dt>发布于</dt>
+            <dd>{{ formatDateTime(issue.createdAt) }}</dd>
+          </div>
+          <div v-if="issue.answeredBy" class="meta-dl-row">
+            <dt>解答人</dt>
+            <dd>
+              <RouterLink class="inline-user" :to="{ name: 'user-profile', params: { id: issue.answeredBy.username } }">
+                {{ issue.answeredBy.nickname }}
+              </RouterLink>
+            </dd>
+          </div>
+        </dl>
+      </ContextRailCard>
+
+      <ContextRailCard title="发起人">
+        <RouterLink class="author-card" :to="{ name: 'user-profile', params: { id: issue.author.username } }">
+          <AppAvatar
+            :nickname="issue.author.nickname"
+            :avatar-url="issue.author.avatarUrl"
+            :user-id="issue.author.id"
+            size="lg"
+          />
+          <div class="author-meta">
+            <strong>{{ issue.author.nickname }}</strong>
+            <span>@{{ issue.author.username }} · {{ roleLabel(issue.author.role) }}</span>
+          </div>
+        </RouterLink>
+      </ContextRailCard>
+
+      <AiQuickCard
+        v-if="auth.canUseAi"
+        title="AI 讨论助手"
+        description="基于当前讨论上下文快速提炼要点或给出排查思路。"
+        :source-context="aiContext"
+        :suggestions="[
+          `梳理《${issue.title}》的已有回答与关键结论`,
+          '针对这个讨论我该如何复现或排查？',
+        ]"
+      />
+
+      <ContextRailCard v-if="issue.tags.length > 0" title="相关讨论">
+        <div class="tag-links">
+          <RouterLink
+            v-for="t in issue.tags"
+            :key="t"
+            class="tag-link-item"
+            :to="{ name: 'issues', query: { tag: t, page: 1 } }"
+          >
+            #{{ t }} 同标签讨论 →
+          </RouterLink>
+        </div>
+      </ContextRailCard>
+    </template>
+  </ContentLayout>
+
+  <div v-else class="container thread">
+    <LoadingState v-if="loading" class="thread-loading" />
     <EmptyState v-else-if="error" title="加载失败" :hint="error">
       <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
     </EmptyState>
     <EmptyState v-else title="讨论不存在" hint="它可能已被删除。" />
-
-    <ConfirmModal
-      v-if="confirmDelete"
-      title="确认删除讨论？"
-      message="讨论与其回复将一并隐藏，可在后台回收站恢复。"
-      confirm-text="删除"
-      :busy="deleting"
-      @confirm="removeIssue"
-      @cancel="confirmDelete = false"
-    />
   </div>
+
+  <ConfirmModal
+    v-if="confirmDelete"
+    title="确认删除讨论？"
+    message="讨论与其回复将一并隐藏，可在后台回收站恢复。"
+    confirm-text="删除"
+    :busy="deleting"
+    @confirm="removeIssue"
+    @cancel="confirmDelete = false"
+  />
 </template>
 
 <style scoped>
+.issue-detail {
+  padding-block: 0;
+}
+
+.detail-prose-limit {
+  max-width: 78ch;
+}
+
 .head-tags {
   margin-top: 1rem;
 }
+
 .status-toolbar {
   margin-top: 1.25rem;
 }
+
 .status-label {
   font-size: var(--fs-meta);
   color: var(--ink-muted);
 }
-/* 删除按钮靠右，与状态控件分组 */
+
 .status-delete {
   margin-left: auto;
 }
+
 .thread-loading {
   margin-top: 3rem;
 }
+
 .login-hint {
   color: var(--ink-muted);
 }
+
 .login-link {
   color: var(--clay-dark);
 }
 
+.meta-dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.meta-dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: var(--fs-meta);
+}
+
+.meta-dl-row dt {
+  color: var(--ink-faint);
+}
+
+.meta-dl-row dd {
+  margin: 0;
+  color: var(--ink);
+  text-align: right;
+}
+
+.author-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem;
+  border-radius: var(--br-12);
+}
+
+.author-card:hover {
+  background: var(--bg-sunken);
+}
+
+.author-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.author-meta strong {
+  font-size: var(--fs-meta);
+  color: var(--ink);
+}
+
+.author-meta span {
+  font-size: var(--fs-small);
+  color: var(--ink-faint);
+}
+
+.tag-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.tag-link-item {
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--br-8);
+  background: var(--bg-sunken);
+  font-size: var(--fs-small);
+  color: var(--ink-muted);
+}
+
+.tag-link-item:hover {
+  color: var(--clay-dark);
+}
+
 @media (max-width: 480px) {
-  /* 回复头部 meta 行：长昵称换行，不挤掉楼层号 */
   .r-head {
     flex-wrap: wrap;
     row-gap: 0.15rem;
   }
+
   .r-name {
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  /* 状态工具条与重试小控件触控高度 ≥40px */
+
   .select-sm,
   .btn-sm {
     min-height: 40px;
   }
-  /* 面包屑小链接加高触控区 */
+
   .crumbs a {
     padding: 0.65rem 0.35rem;
   }

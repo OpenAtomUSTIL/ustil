@@ -1,22 +1,42 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { describeError } from '@/api/error'
 import { adminApi, usersApi } from '@/api/request'
 import type { AdminUser, Page, UpdateUserRoleRequest } from '@/api/types'
-import BasePagination from '@/components/BasePagination.vue'
-import ConfirmModal from '@/components/ConfirmModal.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingState from '@/components/LoadingState.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import { formatDate, roleLabel } from '@/utils/format'
 import { KEYWORD_MAX } from '@/utils/limits'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminMoreMenu, { type MoreAction } from '@/components/admin/AdminMoreMenu.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
+import BasePagination from '@/components/BasePagination.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import LoadingState from '@/components/LoadingState.vue'
 
+const route = useRoute()
 const auth = useAuthStore()
 const toast = useToastStore()
 
+const ROLE_OPTIONS: UpdateUserRoleRequest['role'][] = ['VISITOR', 'MEMBER', 'ALUMNI', 'WHEEL']
+
+const ROLE_CATEGORIES: { value: string; label: string }[] = [
+  { value: '', label: '全部' },
+  { value: 'VISITOR', label: '临时访客' },
+  { value: 'MEMBER', label: '学习成员' },
+  { value: 'ALUMNI', label: '校友' },
+  { value: 'WHEEL', label: '负责人' },
+  { value: 'ADMIN', label: '管理员' },
+]
+
+const initialRole = typeof route.query.role === 'string' && ROLE_CATEGORIES.some((c) => c.value === route.query.role)
+  ? route.query.role
+  : ''
 const keyword = ref('')
-const roleFilter = ref('')
+const roleFilter = ref(initialRole)
 const statusFilter = ref('')
 const page = ref(1)
 const pageSize = 20
@@ -27,25 +47,21 @@ const error = ref('')
 const busyId = ref('')
 const pendingDelete = ref<AdminUser | null>(null)
 
-const ROLE_OPTIONS: UpdateUserRoleRequest['role'][] = ['VISITOR', 'MEMBER', 'ALUMNI', 'WHEEL']
-
-/** 用户分类（角色）chips + 命中数，替代原角色下拉 */
-const ROLE_CATEGORIES: { value: string; label: string }[] = [
-  { value: '', label: '全部' },
-  { value: 'VISITOR', label: '临时访客' },
-  { value: 'MEMBER', label: '学习成员' },
-  { value: 'ALUMNI', label: '校友' },
-  { value: 'WHEEL', label: '负责人' },
-  { value: 'ADMIN', label: '管理员' },
-]
 const roleCounts = ref<Record<string, number | null>>({})
 let countsVersion = 0
+
+const columns: AdminColumn<AdminUser>[] = [
+  { key: 'nickname', label: '昵称', primary: true, format: (u) => u.nickname },
+  { key: 'role', label: '角色', format: (u) => roleLabel(u.role) },
+  { key: 'status', label: '状态', format: (u) => (u.status === 'BANNED' ? '已封禁' : '正常') },
+  { key: 'contact', label: '联系方式', secondary: true, format: (u) => u.contact ?? '—' },
+  { key: 'createdAt', label: '注册时间', secondary: true, format: (u) => formatDate(u.createdAt) },
+]
 
 function countOf(value: string): number | null {
   return roleCounts.value[value] ?? null
 }
 
-/** 分类命中数：与列表同口径（keyword + 状态过滤），仅角色维度变化；单条失败置 null 不拖垮整排 */
 async function loadCounts(): Promise<void> {
   const version = ++countsVersion
   const keywordValue = keyword.value.trim() || undefined
@@ -70,7 +86,6 @@ async function loadCounts(): Promise<void> {
   roleCounts.value = next
 }
 
-/** 分类切换即刷列表（keyword / 状态仍由表单提交生效） */
 function selectRole(value: string): void {
   if (roleFilter.value === value) return
   roleFilter.value = value
@@ -78,7 +93,6 @@ function selectRole(value: string): void {
   void load()
 }
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -146,7 +160,6 @@ function changeRole(user: AdminUser, event: Event): void {
   const select = event.target as HTMLSelectElement
   const role = select.value as UpdateUserRoleRequest['role']
   if (!role || role === user.role) return
-  // 失败时下拉框必须显示服务器仍然保存的角色。
   select.value = user.role
   void runAction(user.id, () => adminApi.updateUserRole(user.id, { role }), '角色已更新')
 }
@@ -164,16 +177,46 @@ function toggleBan(user: AdminUser): void {
   )
 }
 
-function remove(user: AdminUser): void {
-  pendingDelete.value = user
-}
-
 function confirmRemove(): void {
   const user = pendingDelete.value
   if (!user) return
   pendingDelete.value = null
   void runAction(user.id, () => adminApi.deleteUser(user.id), '已剔除')
 }
+
+/** 构造某用户的「更多」操作项，保持表格行操作整洁不折行 */
+function moreActionsFor(user: AdminUser): MoreAction[] {
+  const actions: MoreAction[] = []
+  if (auth.isAdmin && user.role !== 'ADMIN') {
+    actions.push({
+      key: 'ban',
+      label: user.status === 'BANNED' ? '解除封禁' : '封禁账号',
+      danger: user.status !== 'BANNED',
+    })
+  }
+  if (user.role === 'MEMBER' || user.role === 'VISITOR') {
+    actions.push({
+      key: 'remove',
+      label: '剔除账号',
+      danger: true,
+      title: '硬删账号及其名下内容，不可恢复',
+    })
+  }
+  return actions
+}
+
+function onMoreSelect(user: AdminUser, key: string): void {
+  if (key === 'ban') toggleBan(user)
+  else if (key === 'remove') pendingDelete.value = user
+}
+
+function hasRowOps(user: AdminUser): boolean {
+  return (auth.isAdmin && user.role !== 'ADMIN') || user.role === 'MEMBER' || user.role === 'VISITOR'
+}
+
+const roleNotice = computed(() =>
+  auth.role === 'WHEEL' ? '负责人视角：可提拔与剔除成员；角色任免与封禁仅管理员（ADMIN）可操作' : '',
+)
 
 onMounted(() => {
   void load()
@@ -183,25 +226,24 @@ onMounted(() => {
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>用户管理</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 人</span>
-    </div>
+    <AdminPageHeader
+      title="用户管理"
+      :count-label="data ? `共 ${data.total} 人` : ''"
+      :subtitle="roleNotice"
+    />
 
-    <form class="admin-filters" role="search" @submit.prevent="search">
-      <div class="field">
-        <input v-model="keyword" type="search" :maxlength="KEYWORD_MAX" placeholder="搜索昵称 / 用户名 / 邮箱 / 手机号">
-      </div>
-      <div class="field">
-        <select v-model="statusFilter">
-          <option value="">全部状态</option>
-          <option value="ACTIVE">正常</option>
-          <option value="BANNED">已封禁</option>
-        </select>
-      </div>
-      <button class="btn btn-secondary" type="submit">搜索</button>
-      <button class="btn btn-ghost" type="button" @click="reset">重置</button>
-    </form>
+    <AdminFilterBar @submit="search">
+      <input v-model="keyword" type="search" :maxlength="KEYWORD_MAX" placeholder="搜索昵称 / 用户名 / 邮箱 / 手机号">
+      <select v-model="statusFilter">
+        <option value="">全部状态</option>
+        <option value="ACTIVE">正常</option>
+        <option value="BANNED">已封禁</option>
+      </select>
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">搜索</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="reset">重置</button>
+      </template>
+    </AdminFilterBar>
 
     <div class="filter-bar" role="tablist" aria-label="用户分类">
       <button
@@ -222,74 +264,61 @@ onMounted(() => {
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="没有匹配的用户" hint="换个筛选条件试试" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>昵称</th>
-            <th>联系方式</th>
-            <th>角色</th>
-            <th>状态</th>
-            <th>注册时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="user in data.items" :key="user.id">
-            <td>{{ user.nickname }}</td>
-            <td class="mono">{{ user.contact ?? '—' }}</td>
-            <td>
-              <span class="badge badge-role" :data-role="user.role">{{ roleLabel(user.role) }}</span>
-            </td>
-            <td>
-              <span class="badge" :class="user.status === 'BANNED' ? 'badge-error' : 'badge-mineral'">
-                {{ user.status === 'BANNED' ? '已封禁' : '正常' }}
-              </span>
-            </td>
-            <td>{{ formatDate(user.createdAt) }}</td>
-            <td>
-              <div class="ops">
-                <select
-                  v-if="auth.isAdmin && user.role !== 'ADMIN'"
-                  class="role-select"
-                  :value="user.role"
-                  :disabled="busyId === user.id"
-                  aria-label="修改角色"
-                  @change="changeRole(user, $event)"
-                >
-                  <option v-for="opt in ROLE_OPTIONS" :key="opt" :value="opt">{{ roleLabel(opt) }}</option>
-                </select>
-                <button
-                  v-if="user.role === 'MEMBER'"
-                  class="btn btn-sm btn-secondary"
-                  type="button"
-                  :disabled="busyId === user.id"
-                  @click="promote(user)"
-                >
-                  提拔
-                </button>
-                <button v-if="auth.isAdmin && user.role !== 'ADMIN'" class="btn btn-sm btn-ghost" type="button" :disabled="busyId === user.id" @click="toggleBan(user)">
-                  {{ user.status === 'BANNED' ? '解封' : '封禁' }}
-                </button>
-                <button
-                  v-if="user.role === 'MEMBER' || user.role === 'VISITOR'"
-                  class="btn btn-sm btn-danger"
-                  type="button"
-                  :disabled="busyId === user.id"
-                  @click="remove(user)"
-                >
-                  剔除
-                </button>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(u) => u.id"
+      :has-actions="true"
+      detail-title="用户详情"
+    >
+      <template #cell-nickname="{ row }">
+        <span class="user-nick">{{ row.nickname }}</span>
+      </template>
+      <template #cell-contact="{ row }">
+        <span class="mono">{{ row.contact ?? '—' }}</span>
+      </template>
+      <template #cell-role="{ row }">
+        <span class="badge badge-role" :data-role="row.role">{{ roleLabel(row.role) }}</span>
+      </template>
+      <template #cell-status="{ row }">
+        <span class="badge" :class="row.status === 'BANNED' ? 'badge-error' : 'badge-mineral'">
+          {{ row.status === 'BANNED' ? '已封禁' : '正常' }}
+        </span>
+      </template>
 
-                <span v-if="!((auth.isAdmin && user.role !== 'ADMIN') || user.role === 'MEMBER' || user.role === 'VISITOR')" class="hint">无可用操作</span>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <template #actions="{ row }">
+        <select
+          v-if="auth.isAdmin && row.role !== 'ADMIN'"
+          class="role-select"
+          :value="row.role"
+          :disabled="busyId === row.id"
+          aria-label="修改角色"
+          @change="changeRole(row, $event)"
+        >
+          <option v-for="opt in ROLE_OPTIONS" :key="opt" :value="opt">{{ roleLabel(opt) }}</option>
+        </select>
+        <button
+          v-if="row.role === 'MEMBER'"
+          class="btn btn-sm btn-secondary"
+          type="button"
+          :disabled="busyId === row.id"
+          @click="promote(row)"
+        >
+          提拔
+        </button>
+        <AdminMoreMenu
+          v-if="moreActionsFor(row).length > 0"
+          :actions="moreActionsFor(row)"
+          @select="(key) => onMoreSelect(row, key)"
+        />
+        <span v-if="!hasRowOps(row)" class="hint">—</span>
+      </template>
 
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
 
     <ConfirmModal
       v-if="pendingDelete"
@@ -301,3 +330,10 @@ onMounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.user-nick {
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+</style>

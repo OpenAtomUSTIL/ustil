@@ -37,8 +37,11 @@ import announcementDetail from './_authenticated.announcement-detail'
 import resources from './_authenticated.resources'
 import resourceNew from './_authenticated.resources-new'
 import resourceEdit from './_authenticated.resources-edit'
+import resourceDetail from './_authenticated.resource-detail'
 import notifications from './_authenticated.notifications'
 import profile from './_authenticated.profile'
+import settings from './_authenticated.settings'
+import aiAssistant from './_authenticated.ai'
 import userProfile from './_authenticated.user-profile'
 import search from './_authenticated.search'
 import admin from './_admin'
@@ -72,8 +75,11 @@ const routes: RouteRecordRaw[] = [
   resources,
   resourceNew,
   resourceEdit,
+  resourceDetail,
   notifications,
   profile,
+  settings,
+  aiAssistant,
   userProfile,
   search,
   admin,

@@ -1,14 +1,17 @@
 <script setup lang="ts">
-/* 操作日志：GET /admin/audit-logs，createdAt desc；action / targetType / actorId 过滤 */
+/* 操作日志：GET /admin/audit-logs，createdAt desc；action / targetType / actorId 过滤，详情复用 AdminDrawer */
 import { onMounted, ref } from 'vue'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
 import type { AuditLogItem, Page } from '@/api/types'
+import { formatDateTime } from '@/utils/format'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import LogDetailModal from '@/components/LogDetailModal.vue'
-import { formatDateTime } from '@/utils/format'
 
 const TARGET_TYPES = ['USER', 'INVITE_CODE', 'ARTICLE', 'ASSIGNMENT', 'ANNOUNCEMENT', 'RESOURCE', 'ISSUE'] as const
 
@@ -23,7 +26,15 @@ const loading = ref(true)
 const error = ref('')
 const detailLog = ref<AuditLogItem | null>(null)
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<AuditLogItem>[] = [
+  { key: 'action', label: '动作', primary: true, format: (l) => l.action },
+  { key: 'actorEmail', label: '操作人', format: (l) => l.actorEmail ?? l.actorId },
+  { key: 'targetType', label: '目标类型', format: (l) => l.targetType },
+  { key: 'createdAt', label: '时间', format: (l) => formatDateTime(l.createdAt) },
+  { key: 'actorId', label: '操作人 ID', secondary: true, format: (l) => l.actorId },
+  { key: 'targetId', label: '目标 ID', secondary: true, format: (l) => l.targetId ?? '—' },
+]
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -76,65 +87,50 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>操作日志</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 条</span>
-    </div>
+    <AdminPageHeader title="操作日志" :count-label="data ? `共 ${data.total} 条` : ''" />
 
-    <form class="admin-filters" role="search" @submit.prevent="search">
-      <div class="field">
-        <input v-model="actionFilter" type="search" placeholder="动作，如 user.role.change" aria-label="动作">
-      </div>
-      <div class="field">
-        <select v-model="targetTypeFilter" aria-label="目标类型">
-          <option value="">全部目标类型</option>
-          <option v-for="t in TARGET_TYPES" :key="t" :value="t">{{ t }}</option>
-        </select>
-      </div>
-      <div class="field">
-        <input v-model="actorIdFilter" type="search" placeholder="UUID / 邮箱 / 用户名 / 手机号" aria-label="UUID / 邮箱 / 用户名 / 手机号">
-      </div>
-      <button class="btn btn-secondary" type="submit">搜索</button>
-      <button class="btn btn-ghost" type="button" @click="reset">重置</button>
-    </form>
+    <AdminFilterBar @submit="search">
+      <input v-model="actionFilter" type="search" placeholder="动作，如 user.role.change" aria-label="动作">
+      <select v-model="targetTypeFilter" aria-label="目标类型">
+        <option value="">全部目标类型</option>
+        <option v-for="t in TARGET_TYPES" :key="t" :value="t">{{ t }}</option>
+      </select>
+      <input v-model="actorIdFilter" type="search" placeholder="UUID / 邮箱 / 用户名 / 手机号" aria-label="UUID / 邮箱 / 用户名 / 手机号">
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">搜索</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="reset">重置</button>
+      </template>
+    </AdminFilterBar>
 
     <div v-if="error" class="form-error">{{ error }}</div>
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="没有匹配的日志" hint="换个筛选条件试试" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>操作人</th>
-            <th>动作</th>
-            <th>目标类型</th>
-            <th>目标 ID</th>
-            <th>详情</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="log in data.items" :key="log.id">
-            <td :title="log.createdAt">{{ formatDateTime(log.createdAt) }}</td>
-            <td>
-              <div class="actor">
-                <span>{{ log.actorEmail }}</span>
-                <span class="mono sub">{{ log.actorId }}</span>
-              </div>
-            </td>
-            <td><code class="action">{{ log.action }}</code></td>
-            <td><span class="badge badge-plum">{{ log.targetType }}</span></td>
-            <td class="mono">{{ log.targetId }}</td>
-            <td>
-              <button class="btn btn-sm btn-ghost" type="button" @click="detailLog = log">详情</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(log) => log.id"
+      :has-actions="true"
+      detail-title="操作日志详情"
+    >
+      <template #cell-actorEmail="{ row }">
+        <div class="actor">
+          <span>{{ row.actorEmail ?? '—' }}</span>
+          <span class="mono sub">{{ row.actorId }}</span>
+        </div>
+      </template>
+      <template #cell-action="{ row }"><code class="action">{{ row.action }}</code></template>
+      <template #cell-targetType="{ row }"><span class="badge badge-plum">{{ row.targetType }}</span></template>
+      <template #cell-actorId="{ row }"><span class="mono">{{ row.actorId }}</span></template>
+      <template #cell-targetId="{ row }"><span class="mono">{{ row.targetId ?? '—' }}</span></template>
+      <template #actions="{ row }">
+        <button class="btn btn-sm btn-ghost" type="button" @click="detailLog = row">详情</button>
+      </template>
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
 
     <LogDetailModal
       v-if="detailLog"
@@ -155,16 +151,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-/* 业务需要：详情折叠块展开后行高变高，单元格顶对齐（全局为 middle） */
-.admin-table td {
-  vertical-align: top;
-}
-
-/* 业务需要：ID 类 mono 字号比全局 .mono 更小 */
-.mono {
-  font-size: 0.78rem;
-}
-
 .actor {
   display: flex;
   flex-direction: column;

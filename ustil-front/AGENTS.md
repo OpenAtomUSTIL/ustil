@@ -59,6 +59,8 @@
 | 通知偏好（写） | `PUT /users/me/notification-prefs`（登录）：`{ emailNoticeEnabled }` → `{ emailNoticeEnabled }` |
 | 换绑邮箱/手机号 | `PUT /users/me/identifier`（登录）：`{ type: 'email' \| 'phone', value, password, captchaId, captchaCode, emailCode? }`；type='email' 时 `emailCode` 必填（发往新邮箱的验证码），type='phone' 时 `MUST NOT` 携带该字段 |
 | 站内搜索 | 人员：`GET /users`（登录）`?keyword=`（必填，trim 后非空、≤100）→ `Page<FollowUserView>`（同粉丝列表结构）；昵称/用户名模糊匹配、排除封禁，keyword 缺失/空白/超长 → 400。内容：文章/讨论/资料/公告/作业列表的 `keyword`（≤100）= 标题/正文模糊匹配 **或** 命中作者用户名/昵称（该作者内容一并命中，排除封禁）；`GET /assignments` 支持可选 `keyword` |
+| AI 助手（v13.0） | 全部 `/ai/*` 与 `/users/me/ai-config*` / `ai-usage` 仅限 `MEMBER/ALUMNI/WHEEL/ADMIN`（`VISITOR` 403 且前端全面隐藏入口）；SSE 流式对话经 `src/api/request.ts` 的 `streamPost()` 发起；`/ai` 路由 `requiresRole: ['MEMBER', 'ALUMNI', 'WHEEL', 'ADMIN']`（`VISITOR` 直访跳 403）；`/admin/ai/*` 为 `WHEEL/ADMIN` 专属 |
+| 资料库升级 | 9 大分类（`ROADMAP/TUTORIAL/GITHUB/COMPETITION/DOCUMENT/EBOOK/EXAM/TOOL/OTHER`）；新增 `/resources/:id` 详情页（支持 slug 规范跳转与 `AiQuickCard` 联动）；`/resources/new` 与 `/resources/:id/edit` 放开至 `MEMBER/ALUMNI/WHEEL/ADMIN`（`VISITOR` 隐藏入口且直访跳 403）；支持外链 + 附件上传（`pdf/doc/docx/ppt/pptx/xls/xlsx/txt/md/epub/zip/tar/gz/png/jpg/jpeg` ≤10MB）、置顶、我的投稿与 `WHEEL/ADMIN` 审核队列 |
 
 ## 5. 鉴权状态
 
@@ -98,9 +100,10 @@
 ## 10. 选型现状（已落地，`MUST NOT` 擅自更换）
 
 - **UI 组件库**：自研组件 + 手写 CSS（设计令牌见 `src/styles/tokens.css`），`MUST NOT` 引入 Element Plus / Naive UI 等 UI 库
-- **状态管理**：Pinia（登录态唯一来源 `src/stores/auth.ts`）
-- **路由守卫**：`src/router/index.ts` 全局 `beforeEach`，`meta.requiresAuth` / `meta.guestOnly` / `meta.requiresRole` 约定，一文件一路由（`_public.*` / `_guest.*` / `_authenticated.*` / `_admin.*`）
-- **目录结构**：`src/views`（按业务模块分目录）/ `src/components` / `src/api` / `src/stores` / `src/router`
-- **页面清单与路由表**：见 `src/router/`（文章、作业、issue、个人主页 `/users/:id`、管理后台）
-- **Markdown 渲染方案**：前端渲染（`src/utils/markdown.ts`，marked + DOMPurify 过滤 XSS）
+- **状态管理**：Pinia（登录态唯一来源 `src/stores/auth.ts`；未读通知 `src/stores/notifications.ts`；后台摘要 `src/stores/adminSummary.ts`；AI 助手挂载点 `src/stores/aiAssistant.ts`）
+- **导航与壳层（v13.0 阶段一）**：已取消常驻顶栏 `AppHeader.vue`；前台（`meta.layout !== 'admin'`）采用可拖拽贴边悬浮球导航 `FloatingNav.vue`（组合式函数 `useDraggableOrb` + `src/utils/orb-position.ts`）；管理后台（`meta.layout === 'admin'`）独立使用 `AdminLayout.vue` + `AdminHeader.vue`（不渲染前台页脚与悬浮球）
+- **路由守卫**：`src/router/index.ts` 全局 `beforeEach`，`meta.requiresAuth` / `meta.guestOnly` / `meta.requiresRole` / `meta.layout` 约定，一文件一路由（`_public.*` / `_guest.*` / `_authenticated.*` / `_admin.*`）
+- **目录结构**：`src/views`（按业务模块分目录，含 `/settings` 独立设置中心、`ai/AiAssistantView.vue`、`admin/AdminRagView.vue` 与 `admin/AdminAiManageView.vue`）/ `src/components`（含 `layout/`、`admin/`、`AiAssistantPanel.vue`、`AiQuickCard.vue`）/ `src/composables` / `src/api` / `src/stores` / `src/router` / `src/utils`
+- **页面清单与路由表**：见 `src/router/`（首页、文章、讨论、作业、公告、资料库、通知、个人主页 `/users/:id`、账号与设置 `/settings`、AI 助手 `/ai`、管理后台 `/admin/*` 含 `/admin/rag` 与 `/admin/ai`）
+- **Markdown 渲染方案**：前端渲染（`src/utils/markdown.ts`，marked + DOMPurify 过滤 XSS + h2/h3 目录锚点）
 - **前端仓库位置**：monorepo `ustil-front/`

@@ -33,6 +33,8 @@ USTIL 官网/门户，本质是一个 **RBAC（基于角色的权限控制）系
 
 「邮箱验证码注册验证 / 发信」「邮件 / 站内异步队列（BullMQ 等）」原属上表 🔴 后续，2026-11-19 经用户确认纳入 v12.0 范围（PLAN.md v12.0，发信服务商定稿腾讯云邮件推送 SES），不在上表之列。
 
+「数据库 RAG 知识库（阿里云百炼 Model Studio 双库物理隔离 + 出站表增量同步 + 后台管理页）」与「简易 AI 助手（RAG 问答 + 通用 OpenAI 兼容 / BYOK 双模型 + 后台配额治理，不含 AI 发信）」已于 2026-12-31 经用户确认纳入 v13.0 范围（PLAN.md v13.0），不在上表之列。
+
 「后台管理界面、邀请码注册、五角色等级体系（VISITOR/MEMBER/ALUMNI/WHEEL/ADMIN）」为当前迭代已确认范围，见 §3 / §10。
 
 ## 3. 角色定义（唯一权威）
@@ -88,6 +90,14 @@ USTIL 官网/门户，本质是一个 **RBAC（基于角色的权限控制）系
   - `GET|PUT /users/me/notification-prefs`（登录）：`{ emailNoticeEnabled: boolean }`，通知邮件总开关（**默认开**，用户可关/一键退订）；回复类邮件副本按在线状态抑制——收件人在线只留站内通知，不在线才发；公告等通用类不抑制。
   - `PUT /users/me/identifier`（登录）**变更**：`type='email'` 时 `emailCode` 必填（新邮箱验证码）；手机号改为**可选附加绑定**（不再清空邮箱）。
 - 邮件链接（重置 / 退订）形态：固定域名 `https://forum.openatomustil.cn/{{path}}`（腾讯云 SES 模板审核规范：域名固定、变量只承载路径段）。
+- RAG 知识库管理（v13.0 阶段二，`WHEEL/ADMIN`）：`GET /admin/rag/status`（驱动健康与各状态/类型计数）、`GET /admin/rag/records`（分页 `Page<RagSyncRecordView>`，`?page=&pageSize=&sourceType=&syncStatus=&keyword=`）、`POST /admin/rag/records/:id/retry`、`POST /admin/rag/rebuild`（`{ sourceType? }`）、`POST /admin/rag/test-search`（`{ query, role, topK?, sourceTypes? }`，按指定模拟角色执行检索并返回可点击 `urlPath` 与降级提示）。底层 `RagService.search()` 服务端强制角色隔离：`VISITOR` 仅查 `PUBLIC_ALL` 且绝不可检索 `ASSIGNMENT`，命中后回查 PostgreSQL 实时状态二次校验，百炼异常/429/超时自动降级站内关键词检索并标记 `degraded: true`。
+- 简易 AI 助手（v13.0 阶段三，**全模块对 `VISITOR` 固定禁用 403**，AI 发信已移除）：
+  - `POST /ai/chat`（`MEMBER/ALUMNI/WHEEL/ADMIN`）：`{ message(≤4000), conversationId?, useRag?, modelMode?: 'general'|'personal', stream?, sourceContext?: { type, id } }`；`stream: true` 返回 `text/event-stream`（事件 `meta` / `delta` / `done` / `error`），否则返回 JSON `{ conversationId, messageId, reply, citations, model, modelMode, usage, degradedRag, degradedRagMessage }`。
+  - `GET /ai/conversations` / `GET /ai/conversations/:id` / `DELETE /ai/conversations/:id` / `DELETE /ai/conversations`（仅本人，越权 404）。
+  - `GET /ai/quota`（返回使用模式、今日通用配额已用/上限、全站是否熔断、个人 BYOK 状态）。
+  - `GET /users/me/ai-config` / `PUT /users/me/ai-config` / `POST /users/me/ai-config/test` / `GET|DELETE /users/me/ai-usage`（`MEMBER/ALUMNI/WHEEL/ADMIN`）：个人模型 API Key 经 `CryptoService.seal('ai_api_key', ...)` 信封加密入库，读接口仅返回脱敏 `apiKeyMasked`；自定义 `baseUrl` 强制 `https://` 并经 SSRF 防护拦截私网/回环/云元数据，禁止跟随重定向。
+  - `GET|PUT /admin/ai/quotas` / `GET /admin/ai/stats`（`WHEEL/ADMIN`）：在线调整 `MEMBER/ALUMNI/WHEEL/ADMIN` 每日次数与 Token 限额及全站总熔断阈值（`VISITOR` 固定禁用，不提供放开开关）。
+- 资料库升级（2026-01-02）：9 大分类（`ROADMAP/TUTORIAL/GITHUB/COMPETITION/DOCUMENT/EBOOK/EXAM/TOOL/OTHER`）、详情页 `/resources/:id`（支持 slug 规范跳转）、外链 + 私有附件上传（白名单 `pdf/doc/docx/ppt/pptx/xls/xlsx/txt/md/epub/zip/tar/gz/png/jpg/jpeg` ≤10MB，`resource-` 前缀 key + `GET /resources/files/:attachmentId` 鉴权下载）、置顶（`POST /resources/:id/pin`，`WHEEL/ADMIN`，置顶优先排序）、成员投稿审核流（`MEMBER` 投稿进 `PENDING` 并通知 `WHEEL/ADMIN`，`ALUMNI/WHEEL/ADMIN` 直接发布，`POST /resources/:id/review` 支持 `approve/reject/unpublish`，`VISITOR` 禁投 403，`GET /resources/categories` 实时分类计数，`GET /resources/mine` 我的投稿，`GET /resources/pending` 待审队列；未发布资料不进入普通列表、个人公开置顶/热力图及 RAG）。
 - 站内搜索：`GET /users`（登录）`?keyword=`（必填，trim 后非空、≤100）+ 分页 → `Page<FollowUserView>`（同粉丝列表结构）；昵称/用户名模糊匹配（v10.0 口径：密文字段不参与检索），排除封禁、keyword 空白 400 不枚举用户。**内容列表 keyword 作者扩展**（articles / issues / resources / announcements / assignments 通用，单点实现见 `src/db/keyword-search.ts`）：keyword = 「标题/正文模糊匹配 **或** 命中作者用户名/昵称」——搜中用户名/昵称时该作者的内容一并命中（同 v10.0 口径、排除封禁）。`GET /assignments` 列表**变更**：支持可选 `keyword`（≤100）。
 
 ### 4.6 语言
@@ -142,8 +152,10 @@ src/
     audit/             # 请求日志拦截器 + 操作审计（request_logs / audit_logs）
     announcements/     # 公告（可 notify 全员）
     notifications/     # 站内通知
-    resources/         # 资源库（外链）
+    resources/         # 资料库（9 分类、外链+附件上传、详情页、置顶、成员投稿审核流）
     tags/              # 统一标签（taggings 覆盖 ARTICLE/ISSUE/RESOURCE）
+    rag/               # RAG 知识库（RagStore 驱动抽象 / 百炼双库隔离 / 出站同步 / 降级检索 / /admin/rag/*）
+    ai/                # 简易 AI 助手（LlmProvider OpenAI 兼容 / 通用+BYOK / SSRF 防护 / 配额熔断 / SSE 流式 / /admin/ai/*）
   migrations/          # drizzle-kit 产出，必须提交到 git
 drizzle.config.ts
 .env.example
@@ -333,8 +345,9 @@ interface StorageService {
 4. 邮件验证码（v12.0，sha256 不落明文）：key `email_code:{purpose}:{emailHmac}` / `email_code:attempts:{purpose}:{emailHmac}`，TTL 10 分钟；拉码限频 `email_code_rate_min:{emailHmac}`（1 分钟 1 封）/ `email_code_rate_hour:{emailHmac}`（1 小时 5 封）
 5. 重置密码一次性 token（sha256 不落明文）：key `reset_token:{sha256}`，值 userId，TTL 30 分钟，用后即焚
 6. 发信队列（BullMQ，v12.0 解禁）：`mail` 队列 + 专用连接（`maxRetriesPerRequest: null`）；任务体不落收件人/正文日志
+7. AI 助手限流与熔断（v13.0 阶段三）：通用模型每日按角色次数/Token 计数（`ai:quota:{YYYYMMDD}:{userId}`、`ai:quota:tokens:{YYYYMMDD}:{userId}`）、全站总熔断（`ai:quota:global:calls:{YYYYMMDD}`、`ai:quota:global:tokens:{YYYYMMDD}`），TTL 48h；单分钟防刷（`ai:rate:general|min:{userId}` / `ai:rate:personal:min:{userId}`，TTL 60s）；个人 BYOK 日上限（`ai:personal:day:{YYYYMMDD}:{userId}`，TTL 48h）。
 
-key 命名统一 `{业务}:{标识}:{id}`，状态类 key 全部设置 TTL。BullMQ 仅限发信场景，`MUST NOT` 把其它业务搬进队列（若需扩展另行拍板）。
+key 命名统一 `{业务}:{标识}:{id}`，状态类 key 全部设置 TTL。BullMQ 仅限发信场景，`MUST NOT` 把其它业务搬进队列（若需扩展另行拍板）；v13.0 RAG 增量同步已拍板改用站内 `rag_sync_tasks` 出站表 + `SchedulerService`（PostgreSQL advisory lock 防并发），不引入新队列。
 
 ## 16. 安全红线
 

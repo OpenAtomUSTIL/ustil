@@ -29,8 +29,8 @@ export type FileStorage = StorageService & StorageContentReader & StorageStatRea
 
 export const STORAGE_SERVICE = 'STORAGE_SERVICE';
 
-// 新作业文件带私有标记；兼容已有 UUID key，禁止路径分隔符。
-export const STORAGE_KEY_PATTERN = /^(?:assignment-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.[a-zA-Z0-9]+$/;
+// 新作业/资源文件带私有标记；兼容已有 UUID key，禁止路径分隔符。
+export const STORAGE_KEY_PATTERN = /^(?:assignment-|resource-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.[a-zA-Z0-9]+$/;
 
 export function isValidStorageKey(key: string): boolean {
   return STORAGE_KEY_PATTERN.test(key);
@@ -39,11 +39,20 @@ export function isValidStorageKey(key: string): boolean {
 const EXT_CONTENT_TYPES: Record<string, string> = {
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  epub: 'application/epub+zip',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   zip: 'application/zip',
+  tar: 'application/x-tar',
+  gz: 'application/gzip',
 };
 
 export function contentTypeFromKey(key: string): string {

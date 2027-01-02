@@ -1,18 +1,24 @@
 <script setup lang="ts">
-/* 登录日志：GET /admin/login-logs；邮箱输入 + 结果下拉过滤，success 绿/红徽章 */
+/* 登录日志：GET /admin/login-logs；邮箱输入 + 结果下拉过滤，详情复用 AdminDrawer */
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
-import type { Page, LoginLogItem } from '@/api/types'
+import type { LoginLogItem, Page } from '@/api/types'
+import { KEYWORD_MAX } from '@/utils/limits'
+import { formatDateTime } from '@/utils/format'
+import AdminFilterBar from '@/components/admin/AdminFilterBar.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import LogDetailModal from '@/components/LogDetailModal.vue'
-import { KEYWORD_MAX } from '@/utils/limits'
-import { formatDateTime } from '@/utils/format'
 
+const route = useRoute()
+const initialSuccess = route.query.success === 'true' || route.query.success === 'false' ? route.query.success : ''
 const emailFilter = ref('')
-const successFilter = ref<'' | 'true' | 'false'>('')
+const successFilter = ref<'' | 'true' | 'false'>(initialSuccess)
 const page = ref(1)
 const pageSize = 20
 
@@ -21,7 +27,16 @@ const loading = ref(true)
 const error = ref('')
 const detailLog = ref<LoginLogItem | null>(null)
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
+const columns: AdminColumn<LoginLogItem>[] = [
+  { key: 'email', label: '邮箱', primary: true, format: (l) => l.email ?? '—' },
+  { key: 'success', label: '结果', format: (l) => (l.success ? '成功' : '失败') },
+  { key: 'ip', label: 'IP', format: (l) => l.ip },
+  { key: 'createdAt', label: '时间', format: (l) => formatDateTime(l.createdAt) },
+  { key: 'userId', label: '用户 ID', secondary: true, format: (l) => l.userId ?? '—' },
+  { key: 'userAgent', label: 'UA', secondary: true, format: (l) => l.userAgent || '—' },
+  { key: 'failReason', label: '失败原因', secondary: true, format: (l) => l.failReason ?? '—' },
+]
+
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -72,31 +87,20 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>登录日志</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 条</span>
-    </div>
+    <AdminPageHeader title="登录日志" :count-label="data ? `共 ${data.total} 条` : ''" />
 
-    <form class="admin-filters" role="search" @submit.prevent="search">
-      <div class="field">
-        <input
-          v-model="emailFilter"
-          type="search"
-          placeholder="邮箱"
-          aria-label="邮箱"
-          :maxlength="KEYWORD_MAX"
-        >
-      </div>
-      <div class="field">
-        <select v-model="successFilter" aria-label="登录结果">
-          <option value="">全部结果</option>
-          <option value="true">成功</option>
-          <option value="false">失败</option>
-        </select>
-      </div>
-      <button class="btn btn-secondary" type="submit">搜索</button>
-      <button class="btn btn-ghost" type="button" @click="reset">重置</button>
-    </form>
+    <AdminFilterBar @submit="search">
+      <input v-model="emailFilter" type="search" placeholder="邮箱" aria-label="邮箱" :maxlength="KEYWORD_MAX">
+      <select v-model="successFilter" aria-label="登录结果">
+        <option value="">全部结果</option>
+        <option value="true">成功</option>
+        <option value="false">失败</option>
+      </select>
+      <template #actions>
+        <button class="btn btn-secondary btn-sm" type="submit">搜索</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="reset">重置</button>
+      </template>
+    </AdminFilterBar>
 
     <div v-if="error" class="state-box">
       <p class="form-error">{{ error }}</p>
@@ -105,42 +109,31 @@ onMounted(load)
     <LoadingState v-else-if="loading" />
     <EmptyState v-else-if="!data || data.items.length === 0" title="没有匹配的日志" hint="换个筛选条件试试" />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>邮箱</th>
-            <th>用户 ID</th>
-            <th>IP</th>
-            <th>UA</th>
-            <th>结果</th>
-            <th>失败原因</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="log in data.items" :key="log.id">
-            <td :title="log.createdAt">{{ formatDateTime(log.createdAt) }}</td>
-            <td class="mono">{{ log.email ?? '—' }}</td>
-            <td class="mono">{{ log.userId ?? '—' }}</td>
-            <td class="mono">{{ log.ip }}</td>
-            <td class="ua" :title="log.userAgent ?? undefined">{{ log.userAgent ?? '—' }}</td>
-            <td>
-              <span class="badge" :class="log.success ? 'badge-mineral' : 'badge-error'">
-                {{ log.success ? '成功' : '失败' }}
-              </span>
-            </td>
-            <td class="fail-reason">{{ log.failReason ?? '—' }}</td>
-            <td>
-              <button class="btn btn-sm btn-ghost" type="button" @click="detailLog = log">详情</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(log) => log.id"
+      :has-actions="true"
+      detail-title="登录日志详情"
+    >
+      <template #cell-email="{ row }"><span class="mono">{{ row.email ?? '—' }}</span></template>
+      <template #cell-userId="{ row }"><span class="mono">{{ row.userId ?? '—' }}</span></template>
+      <template #cell-ip="{ row }"><span class="mono">{{ row.ip }}</span></template>
+      <template #cell-userAgent="{ row }"><span class="ua" :title="row.userAgent || undefined">{{ row.userAgent || '—' }}</span></template>
+      <template #cell-success="{ row }">
+        <span class="badge" :class="row.success ? 'badge-mineral' : 'badge-error'">
+          {{ row.success ? '成功' : '失败' }}
+        </span>
+      </template>
+      <template #cell-failReason="{ row }"><span class="fail-reason">{{ row.failReason ?? '—' }}</span></template>
+      <template #actions="{ row }">
+        <button class="btn btn-sm btn-ghost" type="button" @click="detailLog = row">详情</button>
+      </template>
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
 
     <LogDetailModal
       v-if="detailLog"
@@ -160,7 +153,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-/* 业务独有：UA / 失败原因单元格截断 */
 .ua,
 .fail-reason {
   max-width: 18rem;

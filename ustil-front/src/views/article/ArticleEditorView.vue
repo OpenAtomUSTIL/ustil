@@ -7,6 +7,7 @@ import { articlesApi } from '@/api/request'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import EmptyState from '@/components/EmptyState.vue'
+import EditorShell from '@/components/layout/EditorShell.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import TagInput from '@/components/TagInput.vue'
@@ -21,7 +22,6 @@ const isEdit = computed(() => route.name === 'article-edit')
 const articleId = computed(() => String(route.params.id ?? ''))
 
 const recordId = ref('')
-
 const title = ref('')
 const content = ref('')
 const tags = ref<string[]>([])
@@ -30,6 +30,15 @@ const loadError = ref('')
 const loading = ref(false)
 const submitting = ref(false)
 
+const crumbs = computed(() => [
+  { label: '首页', to: { name: 'home' } },
+  { label: '文章', to: { name: 'articles' } },
+  { label: isEdit.value ? '编辑文章' : '发布文章' },
+])
+
+const charCount = computed(() => content.value.trim().length)
+const canSubmit = computed(() => auth.canPublishArticle && !loading.value && !submitting.value && !loadError.value)
+
 async function load(): Promise<void> {
   if (!auth.canPublishArticle || !isEdit.value) return
   loading.value = true
@@ -37,7 +46,6 @@ async function load(): Promise<void> {
   try {
     const article = await articlesApi.get(articleId.value)
     recordId.value = article.id
-    // 旧 id 链接 → 301 到 slug 规范地址
     if (route.params.id !== contentPathId(article)) {
       void router.replace({ name: 'article-edit', params: { id: contentPathId(article) } })
     }
@@ -105,10 +113,20 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <div class="container compose-page">
-    <h1>{{ isEdit ? '编辑文章' : '发布文章' }}</h1>
-    <p v-if="auth.canPublishArticle" class="lead">文章以 Markdown 书写，发布后由前端渲染。</p>
-
+  <EditorShell
+    :crumbs="crumbs"
+    :title="isEdit ? '编辑文章' : '发布文章'"
+    lead="文章以 Markdown 书写，发布后由前端渲染。"
+    :status-hint="auth.role === 'MEMBER' ? '发布后需审核' : (isEdit ? '编辑中' : '')"
+    status-tone="clay"
+    :submit-text="submitting ? '提交中…' : isEdit ? '保存修改' : '发布文章'"
+    :submitting="submitting"
+    :can-submit="canSubmit"
+    :show-actions="auth.canPublishArticle && !loading && !loadError"
+    :meta-summary="`正文 ${charCount} 字 · 标题 ${title.length}/${TITLE_MAX}`"
+    @submit="submit"
+    @cancel="router.back()"
+  >
     <EmptyState
       v-if="!auth.canPublishArticle"
       class="form-col"
@@ -116,7 +134,7 @@ async function submit(): Promise<void> {
       hint="你目前是临时访客，暂不能发布或编辑文章。使用邀请码转正后即可发布，学习成员的文章需审核通过后公开。"
     >
       <div class="form-actions">
-        <RouterLink class="btn btn-clay" :to="{ name: 'user-profile', params: { id: auth.user?.username }, query: { settings: 'invite' } }">使用邀请码转正</RouterLink>
+        <RouterLink class="btn btn-clay" :to="{ name: 'settings', query: { tab: 'account', section: 'invite' } }">使用邀请码转正</RouterLink>
         <RouterLink class="btn btn-secondary" :to="{ name: 'articles' }">返回文章列表</RouterLink>
       </div>
     </EmptyState>
@@ -129,7 +147,7 @@ async function submit(): Promise<void> {
       </p>
     </EmptyState>
 
-    <form v-else-if="auth.canPublishArticle" class="form-grid" @submit.prevent="submit">
+    <form v-else-if="auth.canPublishArticle" id="article-editor-form" class="form-grid" @submit.prevent="submit">
       <div class="field">
         <label for="article-title">标题</label>
         <input id="article-title" v-model="title" type="text" required :maxlength="TITLE_MAX" placeholder="一句话说清这篇文章讲什么">
@@ -139,7 +157,7 @@ async function submit(): Promise<void> {
         <MarkdownEditor
           v-model="content"
           aria-label="正文（Markdown）"
-          min-height="26rem"
+          min-height="28rem"
           placeholder="支持 **粗体**、`代码`、> 引用、列表与链接。空行分段。"
         />
       </div>
@@ -147,12 +165,6 @@ async function submit(): Promise<void> {
         <span class="field-legend">标签</span>
         <TagInput v-model="tags" />
       </div>
-      <div class="form-actions">
-        <button class="btn btn-primary btn-lg" type="submit" :disabled="submitting">
-          {{ submitting ? '提交中…' : isEdit ? '保存修改' : '发布' }}
-        </button>
-        <button class="btn btn-secondary btn-lg" type="button" @click="router.back()">取消</button>
-      </div>
     </form>
-  </div>
+  </EditorShell>
 </template>

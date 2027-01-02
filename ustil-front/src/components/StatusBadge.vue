@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ArticleStatus, AssignmentState, IssueStatus } from '@/api/types'
+import type { ArticleStatus, AssignmentState, IssueStatus, ResourceStatus } from '@/api/types'
 
 const props = defineProps<{
-  kind: 'issue' | 'assignment' | 'article'
-  value: IssueStatus | AssignmentState | ArticleStatus
+  kind: 'issue' | 'assignment' | 'article' | 'resource'
+  value: IssueStatus | AssignmentState | ArticleStatus | ResourceStatus
 }>()
 
 const LABELS: Record<string, string> = {
@@ -25,7 +25,7 @@ const label = computed(() => {
 })
 
 const cls = computed(() => {
-  if (props.kind === 'article') {
+  if (props.kind === 'article' || props.kind === 'resource') {
     if (props.value === 'PENDING') return 'badge-pending'
     if (props.value === 'PUBLISHED') return 'badge-published'
     if (props.value === 'REJECTED') return 'badge-rejected'

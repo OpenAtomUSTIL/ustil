@@ -2,6 +2,33 @@ import { registerAs } from '@nestjs/config';
 
 export const DEFAULT_UPLOAD_MAX_SIZE = 10 * 1024 * 1024;
 
+export const defaultRagConfig = {
+  driver: 'none' as 'bailian' | 'none',
+  dashscopeApiKey: '',
+  workspaceId: '',
+  endpoint: 'https://dashscope.aliyuncs.com',
+  kbPublicId: '',
+  kbMemberId: '',
+  datasetPublicId: '',
+  datasetMemberId: '',
+  categoryPublic: 'default',
+  categoryMember: 'default',
+  searchTimeoutMs: 6000,
+  syncBatchSize: 20,
+};
+
+export const defaultAiConfig = {
+  defaultProvider: 'openai_compat',
+  defaultBaseUrl: '',
+  defaultApiKey: '',
+  defaultModel: '',
+  globalDailyCallLimit: 500,
+  globalDailyTokenLimit: 300000,
+  allowHttpBaseUrl: false,
+  allowedBaseHosts: [] as string[],
+  providerTimeoutMs: 60000,
+};
+
 export const configuration = registerAs('app', () => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: parseInt(process.env.PORT ?? '3000', 10),
@@ -49,6 +76,36 @@ export const configuration = registerAs('app', () => ({
       user: process.env.SMTP_USER ?? '',
       pass: process.env.SMTP_PASS ?? '',
     },
+  },
+  // 数据库 RAG（v13.0）：阿里云百炼知识库（Model Studio），RAG_DRIVER=bailian|none
+  rag: {
+    driver: (process.env.RAG_DRIVER === 'bailian' ? 'bailian' : 'none') as 'bailian' | 'none',
+    dashscopeApiKey: process.env.DASHSCOPE_API_KEY ?? '',
+    workspaceId: process.env.BAILIAN_WORKSPACE_ID ?? '',
+    endpoint: (process.env.BAILIAN_ENDPOINT ?? 'https://dashscope.aliyuncs.com').replace(/\/$/, ''),
+    kbPublicId: process.env.BAILIAN_KB_PUBLIC_ID ?? '',
+    kbMemberId: process.env.BAILIAN_KB_MEMBER_ID ?? '',
+    datasetPublicId: process.env.BAILIAN_DATASET_PUBLIC_ID ?? '',
+    datasetMemberId: process.env.BAILIAN_DATASET_MEMBER_ID ?? '',
+    categoryPublic: process.env.BAILIAN_CATEGORY_PUBLIC ?? 'default',
+    categoryMember: process.env.BAILIAN_CATEGORY_MEMBER ?? 'default',
+    searchTimeoutMs: parseInt(process.env.RAG_SEARCH_TIMEOUT_MS ?? '6000', 10),
+    syncBatchSize: parseInt(process.env.RAG_SYNC_BATCH_SIZE ?? '20', 10),
+  },
+  // 简易 AI 助手（v13.0 阶段三）：通用 OpenAI 兼容（不绑定厂商）+ BYOK 安全与全局熔断
+  ai: {
+    defaultProvider: process.env.AI_DEFAULT_PROVIDER || 'openai_compat',
+    defaultBaseUrl: (process.env.AI_DEFAULT_BASE_URL ?? '').replace(/\/$/, ''),
+    defaultApiKey: process.env.AI_DEFAULT_API_KEY ?? '',
+    defaultModel: process.env.AI_DEFAULT_MODEL ?? '',
+    globalDailyCallLimit: parseInt(process.env.AI_GLOBAL_DAILY_CALL_LIMIT ?? '500', 10),
+    globalDailyTokenLimit: parseInt(process.env.AI_GLOBAL_DAILY_TOKEN_LIMIT ?? '300000', 10),
+    allowHttpBaseUrl: process.env.AI_ALLOW_HTTP_BASE_URL === 'true',
+    allowedBaseHosts: (process.env.AI_ALLOWED_BASE_HOSTS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+    providerTimeoutMs: parseInt(process.env.AI_PROVIDER_TIMEOUT_MS ?? '60000', 10),
   },
 }));
 

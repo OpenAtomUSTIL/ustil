@@ -6,6 +6,7 @@ import { ArticlesModule } from '../articles/articles.module';
 import { AssignmentsModule } from '../assignments/assignments.module';
 import { AuditModule } from '../audit/audit.module';
 import { IssuesModule } from '../issues/issues.module';
+import { RagModule } from '../rag/rag.module';
 import { ResourcesModule } from '../resources/resources.module';
 import { StorageModule } from '../storage/storage.module';
 import { UsersModule } from '../users/users.module';
@@ -35,6 +36,7 @@ import { TrashService } from './trash.service';
     AnnouncementsModule,
     ResourcesModule,
     IssuesModule,
+    RagModule,
   ],
   controllers: [
     InviteCodesController,

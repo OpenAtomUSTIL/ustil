@@ -154,12 +154,13 @@
   --hm-4: #216e39;
 
   /* —— 布局 —— */
-  --nav-height: 4.25rem;
   --page-max: 88rem;
   --w-list-narrow: 72rem;  /* 阅读型列表内容列（文章列表等） */
   --prose-max: 72rem;      /* 表单/编辑列唯一宽度来源（v8.0 加宽，编辑器左右拉长） */
-  --pad-y-page: clamp(2.25rem, 4.5vw, 3.5rem); /* 页面顶部节奏（.layout/.thread/.compose-page 统一） */
-  --pad-b-page: 4.5rem;                        /* 页面底部节奏 */
+  --rail-w: 19rem;         /* 前台标准右侧上下文栏宽度（v13.0） */
+  --rail-w-detail: 18rem;  /* 详情页右侧粘性辅助栏宽度（v13.0） */
+  --pad-y-page: clamp(1.75rem, 3.8vw, 3rem); /* 页面顶部节奏（取消常驻顶栏后直接自视口顶部起笔） */
+  --pad-b-page: 5rem;                         /* 页面底部节奏（预留悬浮球与页脚安全距） */
   --ease: cubic-bezier(0.33, 1, 0.68, 1);
   --t-fast: 150ms;
   --t-med: 220ms;

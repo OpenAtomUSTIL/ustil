@@ -1,66 +1,113 @@
 <script setup lang="ts">
-/* 管理后台布局：侧边栏 + 子页面出口（入口显隐与角色守卫均为体验优化，权限以后端为准） */
+/* 独立管理后台壳层：AdminHeader + 5 组业务域侧边栏（含角标与移动端折叠抽屉）+ 子页面出口 */
+
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { useAdminSummaryStore } from '@/stores/adminSummary'
+import { ADMIN_NAV_GROUPS, findAdminNavItem } from '@/utils/admin-nav'
+import AdminHeader from '@/components/layout/AdminHeader.vue'
+
+const route = useRoute()
+const auth = useAuthStore()
+const summary = useAdminSummaryStore()
+
+const mobileMenuOpen = ref(false)
+const currentNav = computed(() => findAdminNavItem(route.name))
+
+watch(
+  () => route.fullPath,
+  () => {
+    mobileMenuOpen.value = false
+  },
+)
+
+onMounted(() => {
+  void summary.refresh()
+})
 </script>
 
 <template>
   <div class="admin-shell">
-    <div class="container">
+    <AdminHeader />
+
+    <div class="admin-container">
+      <!-- 移动端（≤820px）折叠菜单条：不再把 15 个按钮全部平铺压到内容上方 -->
+      <div class="admin-mobile-bar">
+        <div class="amb-current">
+          <span class="amb-group">{{ currentNav.group }}</span>
+          <strong>{{ currentNav.label }}</strong>
+        </div>
+        <button
+          class="btn btn-secondary btn-sm"
+          type="button"
+          :aria-expanded="mobileMenuOpen"
+          aria-controls="admin-sidebar-nav"
+          @click="mobileMenuOpen = !mobileMenuOpen"
+        >
+          {{ mobileMenuOpen ? '收起菜单' : '切换菜单' }}
+        </button>
+      </div>
+
       <div class="admin-grid">
-        <aside class="admin-sidebar">
-          <div class="admin-title">管理后台</div>
+        <aside
+          id="admin-sidebar-nav"
+          class="admin-sidebar"
+          :class="{ 'is-mobile-open': mobileMenuOpen }"
+        >
           <nav class="admin-nav" aria-label="管理导航">
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-dashboard' }">
-              <span class="nav-ic" aria-hidden="true">◱</span>概览
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-users' }">
-              <span class="nav-ic" aria-hidden="true">◉</span>用户管理
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-invite-codes' }">
-              <span class="nav-ic" aria-hidden="true">✦</span>邀请码
-            </RouterLink>
+            <div v-for="group in ADMIN_NAV_GROUPS" :key="group.id" class="nav-group">
+              <div class="nav-group-label">{{ group.label }}</div>
+              <RouterLink
+                v-for="item in group.items"
+                :key="item.routeName"
+                class="admin-nav-link"
+                :to="{ name: item.routeName }"
+                @click="mobileMenuOpen = false"
+              >
+                <span class="nav-ic" aria-hidden="true">{{ item.icon }}</span>
+                <span class="nav-text">{{ item.label }}</span>
 
-            <div class="nav-group-label">内容管理</div>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-article-review' }">
-              <span class="nav-ic" aria-hidden="true">✔</span>文章审核
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-announcements' }">
-              <span class="nav-ic" aria-hidden="true">✉</span>公告管理
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-resources' }">
-              <span class="nav-ic" aria-hidden="true">❖</span>资源管理
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-comments' }">
-              <span class="nav-ic" aria-hidden="true">✎</span>评论管理
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-trash' }">
-              <span class="nav-ic" aria-hidden="true">↺</span>回收站
-            </RouterLink>
+                <span
+                  v-if="item.routeName === 'admin-article-review' && (summary.pendingArticles ?? 0) > 0"
+                  class="nav-badge nav-badge--clay"
+                >
+                  {{ summary.pendingArticles }}
+                </span>
+                <span
+                  v-else-if="item.routeName === 'admin-trash' && (summary.trashTotal ?? 0) > 0"
+                  class="nav-badge"
+                >
+                  {{ summary.trashTotal }}
+                </span>
+              </RouterLink>
+            </div>
 
-            <div class="nav-group-label">运维</div>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-login-logs' }">
-              <span class="nav-ic" aria-hidden="true">◷</span>登录日志
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-request-logs' }">
-              <span class="nav-ic" aria-hidden="true">↯</span>接口日志
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-audit-logs' }">
-              <span class="nav-ic" aria-hidden="true">☰</span>操作日志
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-online-users' }">
-              <span class="nav-ic" aria-hidden="true">◍</span>在线用户
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-files' }">
-              <span class="nav-ic" aria-hidden="true">▤</span>文件管理
-            </RouterLink>
-            <RouterLink class="admin-nav-link" :to="{ name: 'admin-api-registry' }">
-              <span class="nav-ic" aria-hidden="true">⊞</span>接口总览
-            </RouterLink>
+            <!-- 第 4 组：知识与 AI（v13.0） -->
+            <div class="nav-group">
+              <div class="nav-group-label">知识与 AI <span class="nav-stage-tag">v13.0</span></div>
+              <RouterLink class="admin-nav-link" :to="{ name: 'admin-rag' }" @click="mobileMenuOpen = false">
+                <span class="nav-ic" aria-hidden="true">◎</span>
+                <span class="nav-text">RAG 知识库</span>
+              </RouterLink>
+              <RouterLink class="admin-nav-link" :to="{ name: 'admin-ai' }" @click="mobileMenuOpen = false">
+                <span class="nav-ic" aria-hidden="true">✧</span>
+                <span class="nav-text">AI 配额与用量</span>
+              </RouterLink>
+            </div>
           </nav>
-          <RouterLink class="admin-back" :to="{ name: 'home' }">← 返回站点</RouterLink>
+
+          <div class="admin-role-note">
+            <span class="badge badge-role" :data-role="auth.role ?? 'WHEEL'">
+              {{ auth.role === 'ADMIN' ? '管理员 · 最高权限' : '负责人 · 治理与成员管理' }}
+            </span>
+            <small v-if="auth.role === 'WHEEL'">角色任免与账号封禁仅限管理员（ADMIN）操作</small>
+          </div>
         </aside>
-        <main class="admin-main">
+
+        <div class="admin-main">
           <RouterView />
-        </main>
+        </div>
       </div>
     </div>
   </div>
@@ -68,14 +115,24 @@
 
 <style scoped>
 .admin-shell {
-  padding-block: 2.25rem 3.5rem;
-  min-height: 60vh;
+  min-height: 100dvh;
+  background: var(--bg-page);
+}
+
+.admin-container {
+  max-width: 96rem;
+  margin-inline: auto;
+  padding: 1.5rem clamp(1rem, 2.5vw, 1.75rem) 3.5rem;
+}
+
+.admin-mobile-bar {
+  display: none;
 }
 
 .admin-grid {
   display: grid;
-  grid-template-columns: clamp(11rem, 20%, 13.5rem) minmax(0, 1fr);
-  gap: 2rem;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 1.75rem;
   align-items: start;
 }
 
@@ -86,54 +143,62 @@
 
 .admin-sidebar {
   position: sticky;
-  top: 5.5rem;
+  top: 5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  padding: 1.15rem 0.85rem;
+  gap: 0.75rem;
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+  padding: 1rem 0.75rem;
   background: var(--bg-raised);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-12);
 }
 
-.admin-title {
-  font-family: var(--font-serif);
-  font-size: 1.15rem;
-  padding: 0.15rem 0.55rem 0.75rem;
-  border-bottom: var(--bw-sm) solid var(--border);
-  margin-bottom: 0.55rem;
-  letter-spacing: 0.02em;
-}
-
 .admin-nav {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.85rem;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
 }
 
 .nav-group-label {
-  margin-top: 0.55rem;
-  padding: 0.2rem 0.65rem;
-  font-size: var(--fs-small);
-  letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
   color: var(--ink-faint);
   font-weight: var(--fw-semibold);
 }
 
-.nav-group-label:first-child {
-  margin-top: 0;
+.nav-stage-tag {
+  font-size: 0.65rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--br-pill);
+  background: var(--tint-clay-bg);
+  color: var(--clay-dark);
 }
 
 .admin-nav-link {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.52rem 0.65rem;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.48rem 0.6rem;
   border-radius: var(--br-8);
   color: var(--ink-muted);
   font-size: var(--fs-meta);
   font-weight: var(--fw-medium);
   border: var(--bw-sm) solid transparent;
+  text-align: left;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
@@ -142,24 +207,26 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.35rem;
-  height: 1.35rem;
+  width: 1.3rem;
+  height: 1.3rem;
   flex: none;
   border-radius: var(--br-6);
   background: var(--gray-150);
   color: var(--ink-muted);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   line-height: 1;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.nav-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-nav-link:hover {
   background: var(--gray-150);
-  color: var(--ink);
-}
-
-.admin-nav-link:hover .nav-ic {
-  background: var(--gray-250);
   color: var(--ink);
 }
 
@@ -174,63 +241,107 @@
   color: var(--ink-inverse);
 }
 
-.admin-back {
-  margin-top: 0.95rem;
-  padding: 0.45rem 0.65rem;
-  font-size: var(--fs-small);
-  color: var(--ink-faint);
-  border-radius: var(--br-8);
+.admin-nav-link.is-placeholder {
+  opacity: 0.72;
 }
 
-.admin-back:hover {
-  color: var(--clay);
-  background: var(--gray-100);
+.admin-nav-link.is-placeholder:hover {
+  opacity: 1;
+  background: var(--bg-sunken);
+}
+
+.nav-stage-hint {
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+}
+
+.nav-badge {
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--br-pill);
+  background: var(--gray-200);
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-badge--clay {
+  background: var(--clay);
+  color: var(--gray-000);
+}
+
+.admin-role-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding-top: 0.75rem;
+  border-top: var(--bw-sm) solid var(--border);
+}
+
+.admin-role-note small {
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  line-height: 1.45;
 }
 
 @media (max-width: 820px) {
+  .admin-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: var(--bg-raised);
+    border: var(--bw-sm) solid var(--border);
+    border-radius: var(--br-12);
+    margin-bottom: 1rem;
+  }
+
+  .amb-current {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .amb-group {
+    font-size: var(--fs-small);
+    color: var(--ink-faint);
+  }
+
+  .amb-current strong {
+    font-size: var(--fs-meta);
+    color: var(--ink);
+  }
+
   .admin-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
   }
 
   .admin-sidebar {
+    display: none;
     position: static;
+    max-height: none;
   }
 
-  .admin-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
+  .admin-sidebar.is-mobile-open {
+    display: flex;
   }
 
-  .nav-group-label {
-    flex-basis: 100%;
-    margin-top: 0.35rem;
-  }
-
-  /* 顶排模式下「返回站点」触控高度补到 ≥40px */
-  .admin-back {
-    padding-block: 0.65rem;
-  }
-
-  /* 后台操作控件触控目标 ≥40px：统一覆盖各视图表格 .ops 内
-     .btn-sm 按钮与角色下拉（.btn-sm 基础高约 30px、下拉约 28px） */
   .admin-main :deep(.btn-sm) {
-    padding-block: 0.75rem;
+    min-height: 2.5rem;
   }
 
   .admin-main :deep(.role-select),
   .admin-main :deep(.select-sm) {
     min-height: 2.5rem;
-  }
-}
-
-@media (max-width: 480px) {
-  /* 区块内边距适度收窄，把宽度留给内容 */
-  .admin-shell {
-    padding-block: 1.5rem 2.5rem;
-  }
-
-  .admin-grid {
-    gap: var(--gap-sm);
   }
 }
 </style>

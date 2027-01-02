@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { contentPathId } from '@/utils/content-path'
-/* 公告详情：MarkdownBody 渲染；作者或 WHEEL/ADMIN 显示编辑/删除（显隐为体验优化，权限以后端为准） */
+/* 公告详情：舒适正文行宽 + 右侧辅助栏（信息卡 / 目录 TOC / 快捷入口） */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { describeError, isForbidden } from '@/api/error'
@@ -9,10 +9,14 @@ import type { AnnouncementItem } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime, timeAgo } from '@/utils/format'
+import { extractMarkdownHeadings } from '@/utils/toc'
+import ConfirmModal from '@/components/ConfirmModal.vue'
+import ContextRailCard from '@/components/layout/ContextRailCard.vue'
+import ContentLayout from '@/components/layout/ContentLayout.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import ConfirmModal from '@/components/ConfirmModal.vue'
 import MarkdownBody from '@/components/MarkdownBody.vue'
+import MarkdownToc from '@/components/MarkdownToc.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +36,8 @@ const canManage = computed(() => {
   if (!announcement.value) return false
   return auth.canAccessAdmin || auth.user?.id === announcement.value.authorId
 })
+
+const tocHeadings = computed(() => extractMarkdownHeadings(announcement.value?.content ?? ''))
 
 async function load(): Promise<void> {
   loading.value = true
@@ -72,8 +78,8 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="container">
-    <article v-if="announcement" class="thread">
+  <ContentLayout v-if="announcement" variant="detail">
+    <article class="thread announcement-detail">
       <nav class="crumbs" aria-label="面包屑">
         <RouterLink :to="{ name: 'home' }">首页</RouterLink>
         <span>/</span>
@@ -82,7 +88,7 @@ onMounted(load)
         <span>正文</span>
       </nav>
 
-      <div class="thread-head">
+      <div class="thread-head detail-prose-limit">
         <div class="tc-top">
           <span v-if="announcement.pinned" class="tag tag-cat" data-tone="clay">置顶</span>
           <span class="tag tag-cat" data-tone="sky">公告</span>
@@ -98,7 +104,9 @@ onMounted(load)
       </div>
 
       <div class="post-block">
-        <MarkdownBody class="pb-body" :content="announcement.content" />
+        <div class="detail-prose-limit">
+          <MarkdownBody class="pb-body" :content="announcement.content" />
+        </div>
         <div v-if="canManage" class="pb-actions">
           <RouterLink
             class="btn btn-secondary"
@@ -113,7 +121,48 @@ onMounted(load)
       </div>
     </article>
 
-    <LoadingState v-else-if="loading" />
+    <template #aside>
+      <ContextRailCard v-if="tocHeadings.length > 0" title="本页目录">
+        <MarkdownToc :headings="tocHeadings" />
+      </ContextRailCard>
+
+      <ContextRailCard title="公告信息">
+        <dl class="ann-dl">
+          <div class="ann-dl-row">
+            <dt>类型</dt>
+            <dd>{{ announcement.pinned ? '置顶公告' : '普通公告' }}</dd>
+          </div>
+          <div class="ann-dl-row">
+            <dt>发布者</dt>
+            <dd>
+              <RouterLink class="inline-user" :to="{ name: 'user-profile', params: { id: announcement.authorUsername } }">
+                {{ announcement.authorName }}
+              </RouterLink>
+            </dd>
+          </div>
+          <div class="ann-dl-row">
+            <dt>发布时间</dt>
+            <dd>{{ formatDateTime(announcement.createdAt) }}</dd>
+          </div>
+          <div class="ann-dl-row">
+            <dt>更新时间</dt>
+            <dd>{{ formatDateTime(announcement.updatedAt) }}</dd>
+          </div>
+        </dl>
+      </ContextRailCard>
+
+      <ContextRailCard title="快捷导航">
+        <div class="rail-links">
+          <RouterLink class="rail-nav" :to="{ name: 'announcements' }">全部公告 →</RouterLink>
+          <RouterLink class="rail-nav" :to="{ name: 'articles' }">社区文章 →</RouterLink>
+          <RouterLink class="rail-nav" :to="{ name: 'resources' }">学习资料库 →</RouterLink>
+        </div>
+      </ContextRailCard>
+    </template>
+  </ContentLayout>
+
+  <div v-else class="container thread">
+    <LoadingState v-if="loading" />
     <EmptyState v-else-if="error" title="加载失败" :hint="error">
       <button class="btn btn-sm btn-secondary" type="button" @click="load">重试</button>
     </EmptyState>
@@ -129,10 +178,70 @@ onMounted(load)
       @cancel="confirmDelete = false"
     />
   </div>
+
+  <ConfirmModal
+    v-if="announcement && confirmDelete"
+    title="确认删除？"
+    message="删除后可在后台回收站恢复"
+    confirm-text="删除"
+    :busy="deleting"
+    @confirm="remove"
+    @cancel="confirmDelete = false"
+  />
 </template>
 
 <style scoped>
-/* 窄屏触控目标：小按钮点按高度 ≥40px */
+.announcement-detail {
+  padding-block: 0;
+}
+
+.detail-prose-limit {
+  max-width: 78ch;
+}
+
+.ann-dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ann-dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  font-size: var(--fs-meta);
+}
+
+.ann-dl-row dt {
+  color: var(--ink-faint);
+}
+
+.ann-dl-row dd {
+  margin: 0;
+  color: var(--ink);
+  text-align: right;
+}
+
+.rail-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.rail-nav {
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--br-8);
+  background: var(--bg-sunken);
+  font-size: var(--fs-small);
+  color: var(--ink-muted);
+}
+
+.rail-nav:hover {
+  color: var(--clay-dark);
+}
+
 @media (max-width: 820px) {
   .btn-sm {
     min-height: 2.5rem;

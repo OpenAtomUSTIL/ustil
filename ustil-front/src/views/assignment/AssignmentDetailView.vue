@@ -12,13 +12,15 @@ import { downloadAttachmentFile } from '@/utils/download'
 import { NOTE_MAX } from '@/utils/limits'
 import { SUBMIT_EXTENSIONS } from '@/utils/upload'
 import AppAvatar from '@/components/AppAvatar.vue'
+import BasePagination from '@/components/BasePagination.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import ContextRailCard from '@/components/layout/ContextRailCard.vue'
+import ContentLayout from '@/components/layout/ContentLayout.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileUploader from '@/components/FileUploader.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import MarkdownBody from '@/components/MarkdownBody.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import BasePagination from '@/components/BasePagination.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -157,8 +159,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="container">
-    <article v-if="assignment" class="thread">
+  <ContentLayout v-if="assignment" variant="detail">
+    <article class="thread assignment-detail">
       <nav class="crumbs" aria-label="面包屑">
         <RouterLink :to="{ name: 'home' }">首页</RouterLink>
         <span>/</span>
@@ -167,7 +169,7 @@ onBeforeUnmount(() => {
         <span>详情</span>
       </nav>
 
-      <div class="thread-head">
+      <div class="thread-head detail-prose-limit">
         <div class="tc-top">
           <StatusBadge kind="assignment" :value="assignment.state" />
           <span v-if="assignment.canSubmit" class="tag tag-cat" data-tone="cactus">可提交</span>
@@ -197,7 +199,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="post-block">
-        <MarkdownBody class="pb-body" :content="assignment.description" />
+        <div class="detail-prose-limit">
+          <MarkdownBody class="pb-body" :content="assignment.description" />
+        </div>
         <div v-if="canEdit || canDelete" class="pb-actions">
           <RouterLink
             v-if="canEdit"
@@ -246,9 +250,7 @@ onBeforeUnmount(() => {
         </template>
 
         <div v-if="assignment.mySubmission" class="post-block mine-block">
-          <h3 class="mine-title">
-            我的提交
-          </h3>
+          <h3 class="mine-title">我的提交</h3>
           <div class="meta-rows">
             <span>
               <span class="k">文件</span>
@@ -308,41 +310,119 @@ onBeforeUnmount(() => {
       </section>
     </article>
 
-    <LoadingState v-else-if="loading" class="state-gap" />
+    <template #aside>
+      <!-- 截止时间与提交状态摘要卡 -->
+      <ContextRailCard title="截止与提交状态">
+        <dl class="status-dl">
+          <div class="status-dl-row">
+            <dt>窗口状态</dt>
+            <dd><StatusBadge kind="assignment" :value="assignment.state" /></dd>
+          </div>
+          <div class="status-dl-row">
+            <dt>能否提交</dt>
+            <dd>
+              <span class="badge" :class="assignment.canSubmit ? 'badge-mineral' : 'badge-gray'">
+                {{ assignment.canSubmit ? '允许提交' : '不可提交' }}
+              </span>
+            </dd>
+          </div>
+          <div class="status-dl-row">
+            <dt>剩余时间</dt>
+            <dd class="mono">
+              {{ assignment.state === 'NOT_STARTED' ? '尚未开始' : formatCountdown(assignment.deadlineAt, now) }}
+            </dd>
+          </div>
+          <div class="status-dl-row">
+            <dt>截止时间</dt>
+            <dd>{{ formatDateTime(assignment.deadlineAt) }}</dd>
+          </div>
+          <div class="status-dl-row">
+            <dt>我的状态</dt>
+            <dd>
+              <span class="badge" :class="assignment.mySubmission ? 'badge-sky' : 'badge-clay'">
+                {{ assignment.mySubmission ? '已提交' : '未提交' }}
+              </span>
+            </dd>
+          </div>
+        </dl>
+
+        <div v-if="assignment.mySubmission" class="rail-mine">
+          <span class="rail-mine-label">已提交附件</span>
+          <a class="file-link" :href="assignment.mySubmission.attachment.url" @click.prevent="download(assignment.mySubmission.attachment)">
+            {{ assignment.mySubmission.attachment.originalName }}
+          </a>
+          <small>{{ formatDateTime(assignment.mySubmission.createdAt) }}</small>
+        </div>
+
+        <div v-if="auth.canViewAssignments" class="rail-foot">
+          <RouterLink class="btn btn-secondary btn-sm rail-full" :to="{ name: 'my-submissions' }">
+            我的全部作业提交 →
+          </RouterLink>
+        </div>
+      </ContextRailCard>
+
+      <ContextRailCard title="发布者">
+        <RouterLink class="author-card" :to="{ name: 'user-profile', params: { id: assignment.publisher.username } }">
+          <AppAvatar
+            :nickname="assignment.publisher.nickname"
+            :avatar-url="assignment.publisher.avatarUrl"
+            :user-id="assignment.publisher.id"
+            size="lg"
+          />
+          <div class="author-meta">
+            <strong>{{ assignment.publisher.nickname }}</strong>
+            <span>{{ roleLabel(assignment.publisher.role) }}</span>
+          </div>
+        </RouterLink>
+      </ContextRailCard>
+    </template>
+  </ContentLayout>
+
+  <div v-else class="container thread">
+    <LoadingState v-if="loading" class="state-gap" />
     <EmptyState v-else-if="error" title="加载失败" :hint="error">
       <button class="btn btn-sm btn-secondary" type="button" @click="reload">重试</button>
     </EmptyState>
     <EmptyState v-else title="作业不存在" hint="它可能已被删除。" />
-
-    <ConfirmModal
-      v-if="confirmDelete"
-      title="确认删除作业？"
-      message="作业将隐藏（他人提交一并不可见），可在后台回收站恢复。"
-      confirm-text="删除"
-      :busy="deleting"
-      @confirm="removeAssignment"
-      @cancel="confirmDelete = false"
-    />
   </div>
+
+  <ConfirmModal
+    v-if="confirmDelete"
+    title="确认删除作业？"
+    message="作业将隐藏（他人提交一并不可见），可在后台回收站恢复。"
+    confirm-text="删除"
+    :busy="deleting"
+    @confirm="removeAssignment"
+    @cancel="confirmDelete = false"
+  />
 </template>
 
 <style scoped>
-/* 提交区（借用全局 .composer 结构，仅补充标题与备注排布） */
+.assignment-detail {
+  padding-block: 0;
+}
+
+.detail-prose-limit {
+  max-width: 78ch;
+}
+
 .submit-head {
   font-size: 1.25rem;
   margin-bottom: 0.85rem;
 }
+
 .note-field {
   margin-bottom: 1rem;
 }
+
 .note-input {
   min-height: 5.5rem;
 }
 
-/* 我的提交块（借用全局 .post-block 结构，仅收紧间距与标签样式） */
 .mine-block {
   margin-top: 1.25rem;
 }
+
 .mine-title {
   font-family: var(--font-sans);
   font-size: var(--fs-small);
@@ -350,12 +430,12 @@ onBeforeUnmount(() => {
   text-transform: uppercase;
   color: var(--ink-faint);
 }
+
 .mine-note {
   margin-top: 0.65rem;
   color: var(--ink-muted);
 }
 
-/* 附件行下载链接（我的提交 / 学生提交共用）；长文件名可断行，窄屏不溢出 */
 .file-link {
   color: var(--clay-dark);
   text-decoration: underline;
@@ -363,20 +443,97 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-/* 提交条目头部：长昵称可断行、放不下换行，楼层号保持右对齐 */
 .reply .r-head {
   flex-wrap: wrap;
 }
+
 .reply .r-name {
   overflow-wrap: anywhere;
 }
 
-/* 详情加载块相对容器顶部的留白 */
 .state-gap {
   margin-top: 3rem;
 }
 
-/* 窄屏触控目标：小按钮点按高度 ≥40px */
+.status-dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.status-dl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  font-size: var(--fs-meta);
+}
+
+.status-dl-row dt {
+  color: var(--ink-faint);
+}
+
+.status-dl-row dd {
+  margin: 0;
+  color: var(--ink);
+  text-align: right;
+}
+
+.rail-mine {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: var(--bw-sm) solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--fs-small);
+}
+
+.rail-mine-label {
+  color: var(--ink-faint);
+}
+
+.rail-mine small {
+  color: var(--ink-faint);
+}
+
+.rail-foot {
+  margin-top: 0.9rem;
+}
+
+.rail-full {
+  width: 100%;
+}
+
+.author-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem;
+  border-radius: var(--br-12);
+}
+
+.author-card:hover {
+  background: var(--bg-sunken);
+}
+
+.author-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.author-meta strong {
+  font-size: var(--fs-meta);
+  color: var(--ink);
+}
+
+.author-meta span {
+  font-size: var(--fs-small);
+  color: var(--ink-faint);
+}
+
 @media (max-width: 820px) {
   .btn-sm {
     min-height: 2.5rem;

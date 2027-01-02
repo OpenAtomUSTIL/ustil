@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* 日志详情弹层（v8.0 追加）：label/value 字段行 + 可选 JSON 块，三类日志共用 */
-import ModalOverlay from './ModalOverlay.vue'
+/* 日志详情抽屉：复用管理后台统一 AdminDrawer 右侧滑出语言 */
+import AdminDrawer from '@/components/admin/AdminDrawer.vue'
 
 type DetailField = {
   label: string
@@ -19,8 +19,7 @@ const emit = defineEmits<{ close: [] }>()
 </script>
 
 <template>
-  <ModalOverlay wide @close="emit('close')">
-    <h3>{{ title }}</h3>
+  <AdminDrawer :title="title" wide @close="emit('close')">
     <dl class="log-detail">
       <template v-for="field in fields" :key="field.label">
         <dt>{{ field.label }}</dt>
@@ -31,18 +30,18 @@ const emit = defineEmits<{ close: [] }>()
       <span class="log-json-label">{{ jsonLabel ?? '附加数据' }}</span>
       <pre>{{ JSON.stringify(json, null, 2) }}</pre>
     </div>
-    <div class="modal-actions">
+    <template #footer>
       <button class="btn btn-secondary" type="button" @click="emit('close')">关闭</button>
-    </div>
-  </ModalOverlay>
+    </template>
+  </AdminDrawer>
 </template>
 
 <style scoped>
 .log-detail {
   display: grid;
-  grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr);
-  gap: 0.55rem 1.15rem;
-  margin-top: 1.15rem;
+  grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr);
+  gap: 0.65rem 1.15rem;
+  margin: 0;
   font-size: var(--fs-meta);
 }
 
@@ -64,7 +63,7 @@ const emit = defineEmits<{ close: [] }>()
 }
 
 .log-json {
-  margin-top: 1.15rem;
+  margin-top: 1.25rem;
 }
 
 .log-json-label {
@@ -76,24 +75,23 @@ const emit = defineEmits<{ close: [] }>()
 
 .log-json pre {
   margin: 0;
-  padding: 0.75rem 0.9rem;
-  background: var(--gray-100);
+  padding: 0.85rem 1rem;
+  background: var(--bg-sunken);
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-8);
   font-family: var(--font-mono);
   font-size: 0.78rem;
   line-height: 1.65;
-  max-height: 40vh;
+  max-height: 52vh;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 @media (max-width: 480px) {
-  /* label/value 描述栅格折叠为单列：标签在上、值在下，把宽度让给长值 */
   .log-detail {
     grid-template-columns: 1fr;
-    gap: 0.25rem;
+    gap: 0.2rem;
   }
 
   .log-detail dt {

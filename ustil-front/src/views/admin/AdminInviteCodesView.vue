@@ -4,11 +4,14 @@ import { useRouter } from 'vue-router'
 import { describeError } from '@/api/error'
 import { adminApi } from '@/api/request'
 import type { InviteCode, Page } from '@/api/types'
+import { useToastStore } from '@/stores/toast'
+import { formatDateTime, timeAgo } from '@/utils/format'
+import AdminMoreMenu, { type MoreAction } from '@/components/admin/AdminMoreMenu.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminResponsiveTable, { type AdminColumn } from '@/components/admin/AdminResponsiveTable.vue'
 import BasePagination from '@/components/BasePagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingState from '@/components/LoadingState.vue'
-import { useToastStore } from '@/stores/toast'
-import { formatDateTime, timeAgo } from '@/utils/format'
 
 const toast = useToastStore()
 const router = useRouter()
@@ -35,6 +38,14 @@ const counts = ref<{ all: number | null; active: number | null; revoked: number 
   revoked: null,
 })
 
+const columns: AdminColumn<InviteCode>[] = [
+  { key: 'code', label: '邀请码', primary: true, format: (i) => i.code },
+  { key: 'status', label: '状态', format: (i) => statusOf(i).label },
+  { key: 'usage', label: '用量', format: (i) => `${i.usedCount} / ${i.maxUses}` },
+  { key: 'expiresAt', label: '过期时间', secondary: true, format: (i) => (i.expiresAt ? formatDateTime(i.expiresAt) : '永久有效') },
+  { key: 'createdAt', label: '创建时间', secondary: true, format: (i) => formatDateTime(i.createdAt) },
+]
+
 async function loadCounts(): Promise<void> {
   try {
     const [all, active, revoked] = await Promise.all([
@@ -48,7 +59,6 @@ async function loadCounts(): Promise<void> {
   }
 }
 
-// 只展示最近一次筛选的响应，防止慢请求覆盖新结果。
 let loadVersion = 0
 
 async function load(): Promise<void> {
@@ -136,7 +146,6 @@ async function copyAll(): Promise<void> {
   await copyText(newCodes.value.join('\n'), `已复制 ${newCodes.value.length} 个邀请码`)
 }
 
-/** 注册邀请链接：直达注册页并预填邀请码（/register?invite=CODE） */
 function inviteLink(code: string): string {
   const { href } = router.resolve({ name: 'register', query: { invite: code } })
   return `${window.location.origin}${href}`
@@ -169,15 +178,25 @@ async function revoke(item: InviteCode): Promise<void> {
   }
 }
 
+function moreActionsFor(item: InviteCode): MoreAction[] {
+  const actions: MoreAction[] = [{ key: 'copy-link', label: '复制注册链接' }]
+  if (item.status === 'ACTIVE') {
+    actions.push({ key: 'revoke', label: '作废邀请码', danger: true })
+  }
+  return actions
+}
+
+function onMoreSelect(item: InviteCode, key: string): void {
+  if (key === 'copy-link') void copyLink(item.code)
+  else if (key === 'revoke') confirmRevokeId.value = item.id
+}
+
 onMounted(load)
 </script>
 
 <template>
   <div>
-    <div class="section-head">
-      <h2>邀请码</h2>
-      <span v-if="data" class="hint">共 {{ data.total }} 个</span>
-    </div>
+    <AdminPageHeader title="邀请码" :count-label="data ? `共 ${data.total} 个` : ''" />
 
     <section class="gen-card">
       <header class="gen-head">
@@ -229,7 +248,7 @@ onMounted(load)
       </div>
     </section>
 
-    <div class="admin-filters">
+    <div class="filter-bar">
       <button
         class="chip"
         :class="{ active: statusFilter === '' }"
@@ -264,99 +283,60 @@ onMounted(load)
       hint="用上方「批量生成」创建第一批邀请码"
     />
 
-    <div v-else class="table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>邀请码</th>
-            <th>状态</th>
-            <th class="usage-col">用量</th>
-            <th>过期时间</th>
-            <th>创建时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in data.items" :key="item.id">
-            <td>
-              <div class="code-cell">
-                <code>{{ item.code }}</code>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  title="复制邀请码"
-                  @click="copyText(item.code)"
-                >
-                  复制
-                </button>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  title="复制注册邀请链接（直达注册页并预填邀请码）"
-                  @click="copyLink(item.code)"
-                >
-                  复制链接
-                </button>
-              </div>
-            </td>
-            <td>
-              <span class="badge" :class="statusOf(item).cls">{{ statusOf(item).label }}</span>
-            </td>
-            <td class="usage-col">
-              <span class="mono">{{ item.usedCount }} / {{ item.maxUses }}</span>
-              <div class="progress">
-                <div class="bar" :style="{ width: usagePct(item) + '%' }" />
-              </div>
-            </td>
-            <td>
-              <span>{{ item.expiresAt ? formatDateTime(item.expiresAt) : '不设到期时间' }}</span>
-              <div v-if="item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now()" class="hint">
-                已过期
-              </div>
-            </td>
-            <td>
-              <span>{{ formatDateTime(item.createdAt) }}</span>
-              <div class="hint">{{ timeAgo(item.createdAt) }}</div>
-            </td>
-            <td>
-              <div class="ops">
-                <template v-if="confirmRevokeId === item.id">
-                  <button
-                    class="btn btn-sm btn-danger"
-                    type="button"
-                    :disabled="busyId === item.id"
-                    @click="revoke(item)"
-                  >
-                    {{ busyId === item.id ? '作废中…' : '确认作废？' }}
-                  </button>
-                  <button
-                    class="btn btn-sm btn-ghost"
-                    type="button"
-                    :disabled="busyId === item.id"
-                    @click="confirmRevokeId = null"
-                  >
-                    取消
-                  </button>
-                  <span class="rm-hint">作废后不可恢复</span>
-                </template>
-                <button
-                  v-else-if="item.status === 'ACTIVE'"
-                  class="btn btn-sm btn-danger"
-                  type="button"
-                  @click="confirmRevokeId = item.id"
-                >
-                  作废
-                </button>
+    <AdminResponsiveTable
+      v-else
+      :rows="data.items"
+      :columns="columns"
+      :row-key="(item) => item.id"
+      :has-actions="true"
+      detail-title="邀请码详情"
+    >
+      <template #cell-code="{ row }">
+        <code class="code-mono">{{ row.code }}</code>
+      </template>
 
-                <span v-if="item.status === 'REVOKED'" class="hint">已作废</span>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <template #cell-status="{ row }">
+        <span class="badge" :class="statusOf(row).cls">{{ statusOf(row).label }}</span>
+      </template>
 
-      <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
-    </div>
+      <template #cell-usage="{ row }">
+        <div class="usage-cell">
+          <span class="mono">{{ row.usedCount }} / {{ row.maxUses }}</span>
+          <div class="progress usage-bar">
+            <div class="bar" :style="{ width: usagePct(row) + '%' }" />
+          </div>
+        </div>
+      </template>
+
+      <template #cell-expiresAt="{ row }">
+        <span>{{ row.expiresAt ? formatDateTime(row.expiresAt) : '不设到期时间' }}</span>
+        <div v-if="row.expiresAt && new Date(row.expiresAt).getTime() <= Date.now()" class="hint">已过期</div>
+      </template>
+
+      <template #cell-createdAt="{ row }">
+        <span>{{ formatDateTime(row.createdAt) }}</span>
+        <div class="hint">{{ timeAgo(row.createdAt) }}</div>
+      </template>
+
+      <template #actions="{ row }">
+        <template v-if="confirmRevokeId === row.id">
+          <button class="btn btn-sm btn-danger" type="button" :disabled="busyId === row.id" @click="revoke(row)">
+            {{ busyId === row.id ? '作废中…' : '确认作废' }}
+          </button>
+          <button class="btn btn-sm btn-ghost" type="button" :disabled="busyId === row.id" @click="confirmRevokeId = null">
+            取消
+          </button>
+        </template>
+        <template v-else>
+          <button class="btn btn-sm btn-secondary" type="button" @click="copyText(row.code)">复制</button>
+          <AdminMoreMenu :actions="moreActionsFor(row)" @select="(key) => onMoreSelect(row, key)" />
+        </template>
+      </template>
+
+      <template #pagination>
+        <BasePagination :page="page" :page-size="pageSize" :total="data.total" @change="changePage" />
+      </template>
+    </AdminResponsiveTable>
   </div>
 </template>
 
@@ -366,7 +346,7 @@ onMounted(load)
   border: var(--bw-sm) solid var(--border);
   border-radius: var(--br-12);
   padding: 1.15rem 1.25rem 1.25rem;
-  margin-bottom: 1.35rem;
+  margin-bottom: 1.25rem;
 }
 
 .gen-head {
@@ -375,7 +355,6 @@ onMounted(load)
 
 .gen-head h3 {
   font-size: var(--fs-h3);
-  letter-spacing: -0.01em;
   margin-bottom: 0.25rem;
 }
 
@@ -405,11 +384,6 @@ onMounted(load)
   border-radius: var(--br-8);
   background: var(--bg-sunken);
   font-size: var(--fs-meta);
-}
-
-.gen-form input:focus {
-  outline: none;
-  border-color: var(--gray-400);
 }
 
 .gen-form input[type='number'] {
@@ -447,10 +421,6 @@ onMounted(load)
   margin-bottom: 0.75rem;
 }
 
-.gen-result-head strong {
-  font-size: var(--fs-meta);
-}
-
 .gen-result-ops {
   display: flex;
   gap: 0.45rem;
@@ -476,45 +446,19 @@ onMounted(load)
   border-radius: var(--br-8);
 }
 
-.code-grid code {
+.code-grid code,
+.code-mono {
   font-family: var(--font-mono);
   letter-spacing: 0.06em;
-  font-size: var(--fs-meta);
-}
-
-/* 业务差异：邀请码表行 hover（其余 admin 表格无此交互） */
-.admin-table tbody tr {
-  transition: background var(--t-fast) var(--ease);
-}
-
-.admin-table tbody tr:hover {
-  background: var(--bg-sunken);
-}
-
-.code-cell {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.code-cell code {
-  font-family: var(--font-mono);
-  letter-spacing: 0.08em;
   font-weight: var(--fw-semibold);
 }
 
-.usage-col {
-  min-width: 8.5rem;
-}
-
-.usage-col .progress {
-  width: 7.5rem;
-  margin-top: 0.45rem;
+.usage-bar {
+  width: 6.5rem;
+  margin-top: 0.35rem;
 }
 
 @media (max-width: 820px) {
-  /* 字号锁定 16px：本页 .gen-form input 的 scoped 字号（--fs-meta）覆盖了
-     全局 .field input 的 16px 规则，小于 16px 时 iOS 聚焦会自动放大页面 */
   .gen-form input {
     font-size: 16px;
   }

@@ -235,6 +235,16 @@ export class AssignmentsRepository {
       .where(and(inArray(assignments.id, ids), isNull(assignments.deletedAt)));
   }
 
+  async listActive(limit: number, offset: number): Promise<AssignmentRow[]> {
+    return db
+      .select()
+      .from(assignments)
+      .where(isNull(assignments.deletedAt))
+      .orderBy(assignments.createdAt)
+      .limit(limit)
+      .offset(offset);
+  }
+
   // ===== 作业软删除 / 回收站 =====
 
   // 软删除：置 deleted_at（提交经 FK 保留，随作业一并隐藏、恢复一并回来）

@@ -11,8 +11,20 @@
 import type {
   UserProfile,
   ActivityView,
+  AdminAiQuotas,
+  AdminAiStats,
   AdminStats,
   AdminUser,
+  AiChatResult,
+  AiCitation,
+  AiConversationDetail,
+  AiConversationSummary,
+  AiMessageItem,
+  AiModelMode,
+  AiQuotaSnapshot,
+  AiUsage,
+  AiUsageView,
+  AiUserConfig,
   AnnouncementCreateRequest,
   AnnouncementItem,
   AnnouncementUpdateRequest,
@@ -52,13 +64,27 @@ import type {
   RegisterRequest,
   RequestLogItem,
   ResetPasswordRequest,
+  RagRebuildResult,
+  RagSourceType,
+  RagStatusView,
+  RagSyncRecordItem,
+  RagSyncStatus,
+  RagTestSearchResult,
+  ResourceCategory,
   ResourceItem,
+  ResourceReviewRequest,
+  ResourceSort,
   ResourceWriteRequest,
+  Role,
   SubmissionView,
   TagItem,
+  TestAiConfigRequest,
+  TestAiConfigResult,
   TrashItem,
   TrashType,
   UnsubscribeRequest,
+  UpdateAdminAiQuotasRequest,
+  UpdateAiConfigRequest,
   UpdateIdentifierRequest,
   UpdateIssueStatusRequest,
   UpdateProfilePageRequest,
@@ -202,6 +228,82 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }), skipAuthHandler, retryAuth)
 }
 
+export interface SseEvent {
+  event: string
+  data: string
+}
+
+/** 解析 SSE 文本块为结构化事件列表（纯函数，便于单测） */
+export function parseSseChunk(raw: string): { events: SseEvent[]; rest: string } {
+  const normalized = raw.replace(/\r\n/g, '\n')
+  const blocks = normalized.split('\n\n')
+  const rest = blocks.pop() ?? ''
+  const events: SseEvent[] = []
+  for (const block of blocks) {
+    const lines = block.split('\n')
+    let event = 'message'
+    const dataLines: string[] = []
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        event = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart())
+      }
+    }
+    if (dataLines.length > 0) {
+      events.push({ event, data: dataLines.join('\n') })
+    }
+  }
+  return { events, rest }
+}
+
+export interface StreamPostHandlers {
+  onEvent: (event: string, data: string) => void
+  signal?: AbortSignal
+}
+
+/** SSE 流式 POST 统一封装（复用 credentials: 'include'、401 续期与 ApiError 解析，严禁组件裸 fetch） */
+export async function streamPost(
+  path: string,
+  body: unknown,
+  handlers: StreamPostHandlers,
+): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const res = await withSessionResponse(
+    path,
+    () =>
+      fetch(buildUrl(path), {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify(body),
+        signal: handlers.signal,
+      }),
+    false,
+    true,
+  )
+  if (!res.body) {
+    throw localError(502, '服务器未返回流式响应', path)
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const parsed = parseSseChunk(buffer)
+    buffer = parsed.rest
+    for (const item of parsed.events) {
+      handlers.onEvent(item.event, item.data)
+    }
+  }
+  const flushed = parseSseChunk(`${buffer}\n\n`)
+  for (const item of flushed.events) {
+    handlers.onEvent(item.event, item.data)
+  }
+}
+
 /** multipart 与普通请求共用续期和错误解析，401 时最多重发一次。 */
 function upload<T>(
   path: string,
@@ -315,6 +417,14 @@ export const usersApi = {
   },
   ban: (id: string) => request<BanResult>(`/users/${id}/ban`, { method: 'POST' }),
   unban: (id: string) => request<BanResult>(`/users/${id}/unban`, { method: 'POST' }),
+  /** 个人 AI 助手配置与用量（MEMBER+，VISITOR 403） */
+  getAiConfig: () => request<AiUserConfig>('/users/me/ai-config'),
+  updateAiConfig: (payload: UpdateAiConfigRequest) =>
+    request<AiUserConfig>('/users/me/ai-config', { method: 'PUT', body: payload }),
+  testAiConfig: (payload: TestAiConfigRequest) =>
+    request<TestAiConfigResult>('/users/me/ai-config/test', { method: 'POST', body: payload }),
+  getAiUsage: (days = 30) => request<AiUsageView>('/users/me/ai-usage', { query: { days } }),
+  clearAiUsage: () => request<{ deletedConversations: number }>('/users/me/ai-usage', { method: 'DELETE' }),
 }
 
 export const articlesApi = {
@@ -438,6 +548,25 @@ export const adminApi = {
   /** 审核文章 */
   reviewArticle: (id: string, payload: { action: 'approve' | 'reject' | 'hide' | 'unhide'; note?: string }) =>
     request<ArticleDetail>(`/articles/${id}/review`, { method: 'POST', body: payload }),
+  /** RAG 知识库状态与健康探测 */
+  ragStatus: () => request<RagStatusView>('/admin/rag/status'),
+  /** RAG 同步明细分页 */
+  ragRecords: (query: PageQuery & { sourceType?: RagSourceType; syncStatus?: RagSyncStatus; keyword?: string }) =>
+    request<Page<RagSyncRecordItem>>('/admin/rag/records', { query }),
+  /** 单条同步记录重试 */
+  retryRagRecord: (id: string) =>
+    request<RagSyncRecordItem>(`/admin/rag/records/${id}/retry`, { method: 'POST' }),
+  /** 全量或按类型触发 RAG 重建 */
+  rebuildRag: (payload: { sourceType?: RagSourceType } = {}) =>
+    request<RagRebuildResult>('/admin/rag/rebuild', { method: 'POST', body: payload }),
+  /** 管理员检索测试器（可模拟指定角色验证 RBAC 隔离） */
+  testRagSearch: (payload: { query: string; role: Role; topK?: number; sourceTypes?: RagSourceType[] }) =>
+    request<RagTestSearchResult>('/admin/rag/test-search', { method: 'POST', body: payload }),
+  /** 后台 AI 治理：查看与调整每日配额及全站熔断阈值 */
+  aiQuotas: () => request<AdminAiQuotas>('/admin/ai/quotas'),
+  updateAiQuotas: (payload: UpdateAdminAiQuotasRequest) =>
+    request<AdminAiQuotas>('/admin/ai/quotas', { method: 'PUT', body: payload }),
+  aiStats: () => request<AdminAiStats>('/admin/ai/stats'),
 }
 
 /** 文件内容预览地址（同源 <img> 直接加载，带 cookie，不经 JS 读写）
@@ -465,20 +594,135 @@ export const notificationsApi = {
   readAll: () => request<void>('/notifications/read-all', { method: 'POST' }),
 }
 
+function buildResourcePayload(
+  payload: ResourceWriteRequest,
+): { isMultipart: true; form: FormData } | { isMultipart: false; body: Record<string, unknown> } {
+  const { file, ...rest } = payload
+  if (file) {
+    const form = new FormData()
+    form.append('title', rest.title)
+    form.append('category', rest.category)
+    if (rest.description !== undefined) form.append('description', rest.description)
+    if (rest.url !== undefined) form.append('url', rest.url)
+    if (rest.tags !== undefined) form.append('tags', JSON.stringify(rest.tags))
+    if (rest.pinned !== undefined) form.append('pinned', String(rest.pinned))
+    if (rest.removeAttachment !== undefined) form.append('removeAttachment', String(rest.removeAttachment))
+    form.append('file', file)
+    return { isMultipart: true, form }
+  }
+  return { isMultipart: false, body: rest }
+}
+
 export const resourcesApi = {
-  /** creatorId 可选：按创建者过滤（个人主页资源 Tab） */
-  list: (query: PageQuery & { category?: string; keyword?: string; tag?: string; creatorId?: string }) =>
-    request<Page<ResourceItem>>('/resources', { query }),
-  get: (id: string) => request<ResourceItem>(`/resources/${id}`),
-  create: (payload: ResourceWriteRequest) =>
-    request<void>('/resources', { method: 'POST', body: payload }),
-  update: (id: string, payload: ResourceWriteRequest) =>
-    request<void>(`/resources/${id}`, { method: 'PATCH', body: payload }),
-  remove: (id: string) => request<void>(`/resources/${id}`, { method: 'DELETE' }),
+  /** creatorId 可选：按创建者过滤（个人主页资源 Tab）；sort 可选 latest | oldest | title */
+  list: (
+    query: PageQuery & {
+      category?: ResourceCategory | ''
+      keyword?: string
+      tag?: string
+      creatorId?: string
+      sort?: ResourceSort
+    },
+  ) => request<Page<ResourceItem>>('/resources', { query }),
+  /** 9 个分类实时已发布计数 */
+  getCategoryCounts: () => request<Record<ResourceCategory, number>>('/resources/categories'),
+  get: (idOrSlug: string) => request<ResourceItem>(`/resources/${encodeURIComponent(idOrSlug)}`),
+  /** 我的资料投稿列表（MEMBER+ 可见本人全部状态） */
+  listMine: (query: PageQuery = {}) => request<Page<ResourceItem>>('/resources/mine', { query }),
+  /** 待审资料投稿队列（WHEEL / ADMIN） */
+  listPending: (query: PageQuery = {}) => request<Page<ResourceItem>>('/resources/pending', { query }),
+  create: (payload: ResourceWriteRequest, onProgress?: (percent: number) => void) => {
+    const built = buildResourcePayload(payload)
+    if (built.isMultipart) {
+      return upload<ResourceItem>('/resources', built.form, onProgress)
+    }
+    return request<ResourceItem>('/resources', { method: 'POST', body: built.body })
+  },
+  update: (id: string, payload: ResourceWriteRequest, onProgress?: (percent: number) => void) => {
+    const built = buildResourcePayload(payload)
+    if (built.isMultipart) {
+      return upload<ResourceItem>(`/resources/${encodeURIComponent(id)}`, built.form, onProgress)
+    }
+    return request<ResourceItem>(`/resources/${encodeURIComponent(id)}`, { method: 'PATCH', body: built.body })
+  },
+  /** 置顶 / 取消置顶（WHEEL / ADMIN） */
+  setPinned: (id: string, pinned: boolean) =>
+    request<ResourceItem>(`/resources/${encodeURIComponent(id)}/pin`, { method: 'POST', body: { pinned } }),
+  /** 审核资料投稿（WHEEL / ADMIN） */
+  review: (id: string, payload: ResourceReviewRequest) =>
+    request<ResourceItem>(`/resources/${encodeURIComponent(id)}/review`, { method: 'POST', body: payload }),
+  remove: (id: string) => request<void>(`/resources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 
 export const tagsApi = {
   list: () => request<TagItem[]>('/tags'),
 }
+
+/* ============ AI 助手接口（MEMBER+，VISITOR 403） ============ */
+
+export interface AiChatStreamPayload {
+  conversationId?: string
+  message: string
+  useRag?: boolean
+  modelMode?: AiModelMode
+  sourceContext?: {
+    type: 'ARTICLE' | 'ISSUE' | 'ASSIGNMENT' | 'ANNOUNCEMENT' | 'RESOURCE'
+    id: string
+  }
+}
+
+export const aiApi = {
+  quota: () => request<AiQuotaSnapshot>('/ai/quota'),
+  chat: (payload: AiChatStreamPayload) =>
+    request<AiChatResult>('/ai/chat', { method: 'POST', body: { ...payload, stream: false } }),
+  streamChat: (
+    payload: AiChatStreamPayload,
+    handlers: {
+      onMeta?: (data: {
+        conversationId: string
+        citations: AiCitation[]
+        model: string
+        modelMode: AiModelMode
+        degradedRag: boolean
+        degradedRagMessage: string | null
+      }) => void
+      onDelta?: (text: string) => void
+      onDone?: (data: {
+        conversationId: string
+        messageId: string
+        model: string
+        modelMode: AiModelMode
+        usage: AiUsage
+      }) => void
+      onError?: (message: string) => void
+      signal?: AbortSignal
+    },
+  ) =>
+    streamPost(
+      '/ai/chat',
+      { ...payload, stream: true },
+      {
+        signal: handlers.signal,
+        onEvent: (event, raw) => {
+          try {
+            const parsed = JSON.parse(raw) as unknown
+            if (event === 'meta') handlers.onMeta?.(parsed as Parameters<NonNullable<typeof handlers.onMeta>>[0])
+            else if (event === 'delta') handlers.onDelta?.(String((parsed as { text?: string }).text ?? ''))
+            else if (event === 'done') handlers.onDone?.(parsed as Parameters<NonNullable<typeof handlers.onDone>>[0])
+            else if (event === 'error') handlers.onError?.(String((parsed as { message?: string }).message ?? '对话生成失败'))
+          } catch {
+            // 忽略畸形帧
+          }
+        },
+      },
+    ),
+  conversations: (query: PageQuery = {}) =>
+    request<Page<AiConversationSummary>>('/ai/conversations', { query }),
+  getConversation: (id: string) => request<AiConversationDetail>(`/ai/conversations/${id}`),
+  deleteConversation: (id: string) => request<void>(`/ai/conversations/${id}`, { method: 'DELETE' }),
+  clearConversations: () => request<{ deletedConversations: number }>('/ai/conversations', { method: 'DELETE' }),
+}
+
+export type { AiMessageItem }
 
 /* 文件下载/预览直接使用 AttachmentView.url（GET /assignments/files/:attachmentId，同源带 cookie），不经 JS 读写 */
