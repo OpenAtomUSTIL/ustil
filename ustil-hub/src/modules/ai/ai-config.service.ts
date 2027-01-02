@@ -136,6 +136,9 @@ export class AiConfigService {
       globalCallLimit: usage.globalRule.dailyCallLimit,
       globalTokenUsed: usage.globalTokenUsed,
       globalTokenLimit: usage.globalRule.dailyTokenLimit,
+      personalDailyCallUsed: usage.personalDailyCallUsed,
+      personalDailyCallLimit: usage.personalDailyCallLimit,
+      personalDailyTokenUsed: usage.personalDailyTokenUsed,
     };
   }
 
@@ -242,35 +245,62 @@ export class AiConfigService {
     }
   }
 
+  /**
+   * 查询近 N 天个人 AI 用量（读取独立账本 ai_usage_logs，严格区分 general 与 personal）。
+   * 用户删除单条对话或清空对话历史均不会导致历史用量消失。
+   */
   async getUserUsage(user: CurrentAuthUser, days = 30): Promise<AiUsageView> {
     this.aiQuotaService.assertNotVisitor(user);
     const safeDays = Math.min(30, Math.max(1, days));
-    const since = new Date(Date.now() - safeDays * 24 * 3600 * 1000);
-    since.setUTCHours(0, 0, 0, 0);
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const since = new Date(todayUtc.getTime() - (safeDays - 1) * 24 * 3600 * 1000);
 
-    const rows = await this.aiRepository.listAssistantMessagesSince(since, user.id);
+    const rows = await this.aiRepository.listUsageLogsSince(since, { userId: user.id });
     const map = new Map<string, AiUsageDailyPoint>();
     for (let i = 0; i < safeDays; i += 1) {
-      const d = new Date(Date.now() - i * 24 * 3600 * 1000).toISOString().slice(0, 10);
-      map.set(d, { date: d, calls: 0, tokens: 0, generalCalls: 0, personalCalls: 0 });
+      const d = new Date(since.getTime() + i * 24 * 3600 * 1000).toISOString().slice(0, 10);
+      map.set(d, {
+        date: d,
+        calls: 0,
+        tokens: 0,
+        generalCalls: 0,
+        generalTokens: 0,
+        personalCalls: 0,
+        personalTokens: 0,
+      });
     }
 
     let totalCalls = 0;
     let totalTokens = 0;
     let generalCalls = 0;
+    let generalTokens = 0;
     let personalCalls = 0;
+    let personalTokens = 0;
     for (const row of rows) {
       const d = row.createdAt.toISOString().slice(0, 10);
       const entry = map.get(d);
+      const tokens = Math.max(0, row.totalTokens);
+      const isPersonal = row.modelMode === 'personal';
       totalCalls += 1;
-      totalTokens += row.totalTokens;
-      if (row.modelMode === 'personal') personalCalls += 1;
-      else generalCalls += 1;
+      totalTokens += tokens;
+      if (isPersonal) {
+        personalCalls += 1;
+        personalTokens += tokens;
+      } else {
+        generalCalls += 1;
+        generalTokens += tokens;
+      }
       if (entry) {
         entry.calls += 1;
-        entry.tokens += row.totalTokens;
-        if (row.modelMode === 'personal') entry.personalCalls += 1;
-        else entry.generalCalls += 1;
+        entry.tokens += tokens;
+        if (isPersonal) {
+          entry.personalCalls += 1;
+          entry.personalTokens += tokens;
+        } else {
+          entry.generalCalls += 1;
+          entry.generalTokens += tokens;
+        }
       }
     }
 
@@ -279,11 +309,14 @@ export class AiConfigService {
       totalCalls,
       totalTokens,
       generalCalls,
+      generalTokens,
       personalCalls,
+      personalTokens,
       byDay: [...map.values()].sort((a, b) => a.date.localeCompare(b.date)),
     };
   }
 
+  /** 清空个人对话历史：仅删除 ai_conversations / ai_messages，绝不清除 ai_usage_logs 与当日配额 */
   async clearHistory(user: CurrentAuthUser): Promise<{ deletedConversations: number }> {
     this.aiQuotaService.assertNotVisitor(user);
     const deletedConversations = await this.aiRepository.deleteAllConversations(user.id);

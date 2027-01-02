@@ -52,7 +52,9 @@ const effectiveMode = computed<AiModelMode>(() => {
 
 const modeBadgeText = computed(() => {
   if (!quota.value) return 'AI 助手'
-  if (effectiveMode.value === 'personal') return `个人模型 · ${quota.value.personalModel ?? 'BYOK'}`
+  if (effectiveMode.value === 'personal') {
+    return `个人 BYOK · ${quota.value.personalModel ?? 'BYOK'}（今日 ${quota.value.personalDailyCallUsed}/${quota.value.personalDailyCallLimit} 次）`
+  }
   if (!quota.value.generalConfigured) return '通用模型未配置'
   const left = Math.max(0, quota.value.dailyCallLimit - quota.value.dailyCallUsed)
   return `通用模型 · 剩余 ${left}/${quota.value.dailyCallLimit} 次`
@@ -114,7 +116,8 @@ async function removeConv(id: string): Promise<void> {
     await aiApi.deleteConversation(id)
     conversations.value = conversations.value.filter((c) => c.id !== id)
     if (activeConversationId.value === id) startNew()
-    toast.show('已删除会话')
+    quota.value = await aiApi.quota()
+    toast.show('已删除会话（用量记录保留）')
   } catch (err) {
     toast.show(describeError(err))
   }
@@ -125,7 +128,8 @@ async function clearAll(): Promise<void> {
     await aiApi.clearConversations()
     conversations.value = []
     startNew()
-    toast.show('已清空全部对话历史')
+    quota.value = await aiApi.quota()
+    toast.show('已清空全部对话历史（用量记录保留）')
   } catch (err) {
     toast.show(describeError(err))
   }
@@ -155,7 +159,7 @@ async function send(preset?: string): Promise<void> {
         conversationId: activeConversationId.value ?? undefined,
         message: text,
         useRag: useRag.value,
-        modelMode: modelModeOverride.value || undefined,
+        modelMode: effectiveMode.value,
         sourceContext:
           typeof srcType === 'string' && typeof srcId === 'string' && ['ARTICLE', 'ISSUE', 'ASSIGNMENT', 'ANNOUNCEMENT', 'RESOURCE'].includes(srcType)
             ? { type: srcType as 'ARTICLE' | 'ISSUE' | 'ASSIGNMENT' | 'ANNOUNCEMENT' | 'RESOURCE', id: srcId }
@@ -232,9 +236,9 @@ onMounted(async () => {
           <span>启用站内知识库 RAG 检索</span>
         </label>
         <select v-model="modelModeOverride" class="select-sm" aria-label="模型模式" :disabled="sending">
-          <option value="">默认模式（{{ quota?.preferredMode === 'personal' ? '个人模型' : '通用模型' }}）</option>
-          <option value="general">站点通用限额模型</option>
-          <option value="personal" :disabled="!quota?.personalEnabled">个人模型（BYOK）</option>
+          <option value="">默认模式（{{ quota?.preferredMode === 'personal' ? '个人 BYOK' : '通用模型' }}）</option>
+          <option value="general">通用限额模型（剩 {{ quota ? Math.max(0, quota.dailyCallLimit - quota.dailyCallUsed) : '—' }} 次）</option>
+          <option value="personal" :disabled="!quota?.personalEnabled">个人 BYOK（不扣通用额度）</option>
         </select>
       </div>
 
@@ -252,7 +256,7 @@ onMounted(async () => {
         </div>
 
         <article v-for="msg in messages" :key="msg.id" class="ws-msg" :class="`ws-msg--${msg.role}`">
-          <div class="ws-role">{{ msg.role === 'user' ? '你' : (msg.model ? `AI · ${msg.model}` : 'USTIL AI 助手') }}</div>
+          <div class="ws-role">{{ msg.role === 'user' ? '你' : (msg.model ? `AI · ${msg.modelMode === 'personal' ? '个人 BYOK' : '通用'} · ${msg.model}` : 'USTIL AI 助手') }}</div>
           <div class="ws-body">
             <p v-if="msg.role === 'user'" class="ws-user-text">{{ msg.content }}</p>
             <template v-else>

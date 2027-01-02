@@ -183,6 +183,13 @@
       "when": 1798740671320,
       "tag": "0025_upgrade_resources_library",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798899250760,
+      "tag": "0026_add_ai_usage_logs",
+      "breakpoints": true
     }
   ]
 }

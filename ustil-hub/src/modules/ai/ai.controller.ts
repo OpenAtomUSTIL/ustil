@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpException, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentAuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Role, Roles } from '../../common/decorators/roles.decorator';
@@ -6,6 +6,20 @@ import { AiChatService } from './ai-chat.service';
 import { AiConfigService } from './ai-config.service';
 import { AiQuotaService } from './ai-quota.service';
 import { AiConversationsQueryDto, AiChatDto } from './dto/ai.dto';
+
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof HttpException) {
+    const resp = err.getResponse();
+    if (typeof resp === 'string') return resp;
+    if (resp && typeof resp === 'object' && 'message' in resp) {
+      const msg = (resp as { message?: unknown }).message;
+      if (typeof msg === 'string') return msg;
+      if (Array.isArray(msg)) return msg.join('；');
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : '对话生成失败';
+}
 
 @Controller('ai')
 @Roles(Role.MEMBER, Role.ALUMNI, Role.WHEEL, Role.ADMIN)
@@ -41,8 +55,7 @@ export class AiController {
           done: (payload) => sendEvent('done', payload),
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : '对话生成失败';
-        sendEvent('error', { message });
+        sendEvent('error', { message: extractErrorMessage(err) });
       } finally {
         res.end();
       }

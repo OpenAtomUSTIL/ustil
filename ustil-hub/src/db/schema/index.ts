@@ -22,3 +22,4 @@ export * from './user_ai_configs';
 export * from './ai_conversations';
 export * from './ai_messages';
 export * from './ai_quota_configs';
+export * from './ai_usage_logs';

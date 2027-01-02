@@ -41,14 +41,35 @@ describe('AdminAiManageView', () => {
       generalConfigured: true,
       generalModel: 'qwen-plus',
       globalCircuitOpen: false,
-      today: { calls: 4, tokens: 650, generalCalls: 3, personalCalls: 1, generalRatio: 75, personalRatio: 25 },
+      generalToday: { calls: 4, tokens: 650, circuitOpen: false },
+      personalToday: { calls: 2, tokens: 900 },
+      today: {
+        calls: 6,
+        tokens: 1550,
+        generalCalls: 4,
+        generalTokens: 650,
+        personalCalls: 2,
+        personalTokens: 900,
+        generalRatio: 67,
+        personalRatio: 33,
+      },
       byRole: {
         MEMBER: { calls: 3, tokens: 450 },
         ALUMNI: { calls: 0, tokens: 0 },
         WHEEL: { calls: 1, tokens: 200 },
         ADMIN: { calls: 0, tokens: 0 },
       },
-      last7Days: [{ date: '2027-01-01', calls: 4, tokens: 650, generalCalls: 3, personalCalls: 1 }],
+      last7Days: [
+        {
+          date: '2027-01-01',
+          calls: 6,
+          tokens: 1550,
+          generalCalls: 4,
+          generalTokens: 650,
+          personalCalls: 2,
+          personalTokens: 900,
+        },
+      ],
       activePersonalConfigs: 2,
       visitorDisabled: true,
     })
@@ -60,7 +81,7 @@ describe('AdminAiManageView', () => {
     document.body.innerHTML = ''
   })
 
-  it('渲染今日统计、VISITOR 固定禁用说明及配额表单', async () => {
+  it('分别渲染通用模型与个人 BYOK 统计、VISITOR 固定禁用说明及通用配额表单', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/', name: 'home', component: Blank }],
@@ -85,6 +106,9 @@ describe('AdminAiManageView', () => {
 
     expect(container.textContent).toContain('AI 配额与用量')
     expect(container.textContent).toContain('qwen-plus')
+    expect(container.textContent).toContain('今日通用模型调用')
+    expect(container.textContent).toContain('今日个人 BYOK 调用')
+    expect(container.textContent).toContain('不占通用额度')
     expect(container.textContent).toContain('临时访客（VISITOR）')
     expect(container.textContent).toContain('已拍板完全禁用')
   })

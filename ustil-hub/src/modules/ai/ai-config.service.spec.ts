@@ -17,7 +17,7 @@ describe('AiConfigService', () => {
   const repo = {
     findUserConfig: jest.fn(),
     upsertUserConfig: jest.fn(),
-    listAssistantMessagesSince: jest.fn(),
+    listUsageLogsSince: jest.fn(),
     deleteAllConversations: jest.fn(),
   };
   const quotaService = {
@@ -27,12 +27,22 @@ describe('AiConfigService', () => {
     getUsageSnapshot: jest.fn(),
   };
   const llmProvider = { complete: jest.fn(), streamComplete: jest.fn() };
-  const configService = { get: jest.fn(() => ({ allowHttpBaseUrl: false, allowedBaseHosts: [] })) };
+  const configService = {
+    get: jest.fn(() => ({
+      allowHttpBaseUrl: false,
+      allowedBaseHosts: [],
+      defaultBaseUrl: 'https://8.8.8.8/v1',
+      defaultApiKey: 'sk-general',
+      defaultModel: 'general-model',
+    })),
+  };
 
   let service: AiConfigService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    repo.findUserConfig.mockResolvedValue(null);
+    repo.listUsageLogsSince.mockResolvedValue([]);
     service = new AiConfigService(
       repo as unknown as AiRepository,
       quotaService as unknown as AiQuotaService,
@@ -86,6 +96,61 @@ describe('AiConfigService', () => {
         model: 'qwen-plus',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('近 30 天个人用量读取独立账本 ai_usage_logs 且严格区分通用与个人 BYOK，清空对话历史不影响用量', async () => {
+    const now = new Date();
+    repo.listUsageLogsSince.mockResolvedValue([
+      { userId: 'm1', modelMode: 'general', totalTokens: 200, createdAt: now },
+      { userId: 'm1', modelMode: 'general', totalTokens: 300, createdAt: now },
+      { userId: 'm1', modelMode: 'personal', totalTokens: 450, createdAt: now },
+    ]);
+    repo.deleteAllConversations.mockResolvedValue(2);
+
+    const usageBefore = await service.getUserUsage(member, 30);
+    expect(usageBefore.totalCalls).toBe(3);
+    expect(usageBefore.totalTokens).toBe(950);
+    expect(usageBefore.generalCalls).toBe(2);
+    expect(usageBefore.generalTokens).toBe(500);
+    expect(usageBefore.personalCalls).toBe(1);
+    expect(usageBefore.personalTokens).toBe(450);
+
+    // 清空对话历史只删 ai_conversations，绝不改变 ai_usage_logs
+    const cleared = await service.clearHistory(member);
+    expect(cleared).toEqual({ deletedConversations: 2 });
+    const usageAfter = await service.getUserUsage(member, 30);
+    expect(usageAfter).toEqual(usageBefore);
+  });
+
+  it('配额快照分别返回通用模型与个人 BYOK 两套独立当日计数', async () => {
+    quotaService.getUsageSnapshot.mockResolvedValue({
+      roleRule: { dailyCallLimit: 15, dailyTokenLimit: 30000 },
+      globalRule: { dailyCallLimit: 500, dailyTokenLimit: 300000 },
+      dailyCallUsed: 2,
+      dailyTokenUsed: 400,
+      globalCallUsed: 10,
+      globalTokenUsed: 2000,
+      globalCircuitOpen: false,
+      personalDailyCallUsed: 5,
+      personalDailyCallLimit: 200,
+      personalDailyTokenUsed: 1200,
+    });
+    repo.findUserConfig.mockResolvedValue({
+      userId: 'm1',
+      mode: 'personal',
+      enabled: true,
+      baseUrl: 'https://8.8.8.8/v1',
+      apiKeyEncrypted: 'enc',
+      model: 'deepseek-chat',
+    });
+
+    const snap = await service.getQuotaSnapshot(member);
+    expect(snap.dailyCallUsed).toBe(2);
+    expect(snap.dailyTokenUsed).toBe(400);
+    expect(snap.personalDailyCallUsed).toBe(5);
+    expect(snap.personalDailyCallLimit).toBe(200);
+    expect(snap.personalDailyTokenUsed).toBe(1200);
+    expect(snap.preferredMode).toBe('personal');
   });
 
   it('VISITOR 读写个人 AI 配置均 403', async () => {

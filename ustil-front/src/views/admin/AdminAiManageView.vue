@@ -84,11 +84,11 @@ onMounted(load)
   <div>
     <AdminPageHeader
       title="AI 配额与用量"
-      subtitle="监控全站通用 AI 调用量、Token 消耗、熔断状态，并在线调整各角色每日限额。"
+      subtitle="基于独立调用账本统计站点通用模型与个人 BYOK 用量（用户删除对话不会清除记录），两类额度与熔断严格隔离。"
     >
       <template #badge>
         <span v-if="stats" class="badge" :class="stats.globalCircuitOpen ? 'badge-error' : 'badge-mineral'">
-          {{ stats.globalCircuitOpen ? '全站已触发熔断' : '服务正常' }}
+          {{ stats.globalCircuitOpen ? '通用模型已触发熔断' : '通用服务正常' }}
         </span>
       </template>
       <template #actions>
@@ -100,22 +100,22 @@ onMounted(load)
     <LoadingState v-else-if="loading && !stats" />
 
     <template v-else-if="stats && quotas">
-      <!-- 1. 核心统计卡 -->
+      <!-- 1. 核心统计卡（通用模型与个人 BYOK 严格分列） -->
       <section class="ai-kpis">
         <div class="kpi-card">
-          <b>{{ stats.today.calls }}</b>
-          <span>今日总对话次数</span>
-          <small>通用 {{ stats.today.generalCalls }} · 个人 BYOK {{ stats.today.personalCalls }}</small>
+          <b>{{ stats.generalToday.calls }}</b>
+          <span>今日通用模型调用</span>
+          <small>{{ stats.generalToday.tokens.toLocaleString() }} tokens · {{ stats.globalCircuitOpen ? '已熔断' : '未熔断' }}</small>
         </div>
         <div class="kpi-card">
-          <b>{{ stats.today.tokens.toLocaleString() }}</b>
-          <span>今日消耗 Token</span>
-          <small>近 7 天趋势见下表</small>
+          <b>{{ stats.personalToday.calls }}</b>
+          <span>今日个人 BYOK 调用</span>
+          <small>{{ stats.personalToday.tokens.toLocaleString() }} tokens · 不占通用额度</small>
         </div>
         <div class="kpi-card">
           <b>{{ stats.activePersonalConfigs }}</b>
           <span>启用个人 BYOK 人数</span>
-          <small>个人密钥不消耗站点通用额度</small>
+          <small>用量独立记录，删除对话不扣减</small>
         </div>
         <div class="kpi-card">
           <b>{{ stats.generalConfigured ? (stats.generalModel ?? '已配置') : '未配置' }}</b>
@@ -124,13 +124,14 @@ onMounted(load)
         </div>
       </section>
 
-      <!-- 2. 按角色今日分布 -->
+      <!-- 2. 按角色今日通用模型分布（严格排除个人 BYOK） -->
       <section class="panel">
-        <h2>今日各角色用量分布</h2>
+        <h2>今日各角色通用模型用量（不含个人 BYOK）</h2>
+        <p class="panel-desc">以下数字仅统计站点通用模型调用（modelMode = general），个人 BYOK 独立留痕、不计入此处。</p>
         <div class="role-stat-grid">
           <div v-for="role in ROLE_KEYS" :key="role" class="role-stat-card">
             <strong>{{ ROLE_LABELS[role] }}</strong>
-            <span class="mono">今日 {{ stats.byRole[role].calls }} 次 · {{ stats.byRole[role].tokens.toLocaleString() }} tokens</span>
+            <span class="mono">今日通用 {{ stats.byRole[role].calls }} 次 · {{ stats.byRole[role].tokens.toLocaleString() }} tokens</span>
           </div>
           <div class="role-stat-card is-disabled">
             <strong>临时访客（VISITOR）</strong>
@@ -139,25 +140,25 @@ onMounted(load)
         </div>
       </section>
 
-      <!-- 3. 在线配额与熔断阈值设置 -->
+      <!-- 3. 在线配额与熔断阈值设置（仅针对站点通用模型） -->
       <section class="panel">
-        <h2>每日配额与全站熔断设置</h2>
-        <p class="panel-desc">修改后立即生效，新请求按最新限额执行；全站通用用量触顶时普通成员将收到 429 提示。</p>
+        <h2>站点通用模型每日配额与全站熔断设置</h2>
+        <p class="panel-desc">修改后立即生效，仅约束站点通用模型；个人 BYOK 不消耗此处额度也不会触发通用熔断。用户删除对话历史不会清除已计入的用量。</p>
 
         <form class="quota-form" @submit.prevent="saveQuotas">
           <table class="admin-table">
             <thead>
               <tr>
-                <th>作用域</th>
-                <th>今日已用次数</th>
-                <th>每日次数上限</th>
-                <th>每日 Token 上限</th>
+                <th>作用域（仅通用模型）</th>
+                <th>今日通用已用</th>
+                <th>每日通用次数上限</th>
+                <th>每日通用 Token 上限</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="role in ROLE_KEYS" :key="role">
                 <td><strong>{{ ROLE_LABELS[role] }}</strong></td>
-                <td class="mono">{{ quotas.usedTodayByRole[role].calls }}</td>
+                <td class="mono">{{ quotas.usedTodayByRole[role].calls }} 次 / {{ quotas.usedTodayByRole[role].tokens.toLocaleString() }} tokens</td>
                 <td>
                   <input
                     v-model.number="formLimits[role].dailyCallLimit"
@@ -210,33 +211,35 @@ onMounted(load)
 
           <div class="form-actions">
             <button class="btn btn-clay" type="submit" :disabled="saving">
-              {{ saving ? '保存中…' : '保存配额设置' }}
+              {{ saving ? '保存中…' : '保存通用配额设置' }}
             </button>
           </div>
         </form>
       </section>
 
-      <!-- 4. 近 7 天用量明细 -->
+      <!-- 4. 近 7 天用量明细（通用与个人 BYOK 分列） -->
       <section class="panel">
-        <h2>近 7 天调用趋势</h2>
+        <h2>近 7 天调用趋势（通用模型 vs 个人 BYOK）</h2>
         <div class="table-wrap">
           <table class="admin-table">
             <thead>
               <tr>
                 <th>日期（UTC）</th>
-                <th>总次数</th>
-                <th>通用模型</th>
-                <th>个人 BYOK</th>
-                <th>总 Token</th>
+                <th>通用次数</th>
+                <th>通用 Token</th>
+                <th>个人 BYOK 次数</th>
+                <th>个人 BYOK Token</th>
+                <th>合计次数</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="day in stats.last7Days" :key="day.date">
                 <td class="mono">{{ day.date }}</td>
-                <td class="mono">{{ day.calls }}</td>
                 <td class="mono">{{ day.generalCalls }}</td>
+                <td class="mono">{{ day.generalTokens.toLocaleString() }}</td>
                 <td class="mono">{{ day.personalCalls }}</td>
-                <td class="mono">{{ day.tokens.toLocaleString() }}</td>
+                <td class="mono">{{ day.personalTokens.toLocaleString() }}</td>
+                <td class="mono">{{ day.calls }}</td>
               </tr>
             </tbody>
           </table>

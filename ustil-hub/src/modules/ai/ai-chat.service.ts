@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,6 +17,7 @@ import { AssignmentsService } from '../assignments/assignments.service';
 import { IssuesService } from '../issues/issues.service';
 import { RagService } from '../rag/rag.service';
 import { RagSourceType, urlPathForSource } from '../rag/rag.types';
+import { ResourcesService } from '../resources/resources.service';
 import { AiRepository, AiConversationRow, AiMessageRow } from './ai.repository';
 import { AiConfigService } from './ai-config.service';
 import { AiQuotaService } from './ai-quota.service';
@@ -67,6 +69,7 @@ export class AiChatService {
     private readonly assignmentsService: AssignmentsService,
     private readonly configService: ConfigService,
     @Inject(LLM_PROVIDER) private readonly llmProvider: LlmProvider,
+    @Optional() private readonly resourcesService?: ResourcesService,
   ) {
     this.aiConfig = this.configService.get<AppConfig['ai']>('app.ai')!;
   }
@@ -114,6 +117,9 @@ export class AiChatService {
     else if (type === 'ISSUE') doc = await this.issuesService.findVisibleContextForAi(id);
     else if (type === 'ANNOUNCEMENT') doc = await this.announcementsService.findVisibleContextForAi(id);
     else if (type === 'ASSIGNMENT') doc = await this.assignmentsService.findVisibleContextForAi(id, user);
+    else if (type === 'RESOURCE' && this.resourcesService) {
+      doc = await this.resourcesService.findVisibleContextForAi(id, user);
+    }
     return doc;
   }
 
@@ -175,10 +181,11 @@ export class AiChatService {
       throw new ServiceUnavailableException('站点通用 AI 模型尚未配置，请在「设置 → AI 助手」配置个人模型 API 或联系管理员');
     }
 
-    // 3. 校验配额与限流
+    // 3. 校验配额与限流（general 与 personal 严格隔离）
     await this.aiQuotaService.assertCanConsume(user, effectiveMode);
 
     // 4. 加载或新建本人会话（越权 404）
+    const isNewConversation = !dto.conversationId;
     let conv: AiConversationRow;
     let priorMessages: AiMessageRow[] = [];
     if (dto.conversationId) {
@@ -276,13 +283,16 @@ export class AiChatService {
       });
     }
 
-    // 6. 调用上游模型（个人 API 失败时明确抛错，绝不静默偷跑站点通用额度）
+    // 6. 调用上游模型（个人 API 失败时明确抛错，绝不静默偷跑站点通用额度；新建空会话在失败时清理）
     let result;
     try {
       result = emitter
         ? await this.llmProvider.streamComplete(llmParams, { onDelta: (t) => emitter.delta(t) })
         : await this.llmProvider.complete(llmParams);
     } catch (err) {
+      if (isNewConversation) {
+        await this.aiRepository.deleteConversation(conv.id).catch(() => undefined);
+      }
       const msg = err instanceof Error ? err.message : '模型调用失败';
       throw new BadRequestException(
         effectiveMode === 'personal'
@@ -291,7 +301,7 @@ export class AiChatService {
       );
     }
 
-    // 7. 落库消息与累计配额
+    // 7. 落库消息、独立追加写用量账本 ai_usage_logs 与 Redis 实时计数（严格区分 general / personal）
     await this.aiRepository.insertMessage({
       conversationId: conv.id,
       role: 'user',
@@ -312,6 +322,17 @@ export class AiChatService {
     await this.aiRepository.updateConversationMeta(conv.id, {
       modelMode: effectiveMode,
       incrementMessagesBy: 2,
+    });
+    // 独立用量账本落库：与 ai_conversations 无外键关联，删对话或清空历史永不丢失用量记录
+    await this.aiRepository.insertUsageLog({
+      userId: user.id,
+      userRole: user.role,
+      conversationId: conv.id,
+      modelMode: effectiveMode,
+      model: result.model,
+      promptTokens: result.usage.promptTokens,
+      completionTokens: result.usage.completionTokens,
+      totalTokens: result.usage.totalTokens,
     });
     await this.aiQuotaService.recordUsage(user, effectiveMode, result.usage.totalTokens);
 
@@ -362,6 +383,7 @@ export class AiChatService {
     };
   }
 
+  /** 删除单条对话：仅删除会话与消息正文，绝不影响 ai_usage_logs 用量记录与配额计数 */
   async deleteConversation(user: CurrentAuthUser, id: string): Promise<void> {
     this.aiQuotaService.assertNotVisitor(user);
     const conv = await this.aiRepository.findConversationById(id);
@@ -371,6 +393,7 @@ export class AiChatService {
     await this.aiRepository.deleteConversation(id);
   }
 
+  /** 清空全部对话历史：仅删除会话与消息正文，绝不影响 ai_usage_logs 用量记录与配额计数 */
   async clearConversations(user: CurrentAuthUser): Promise<{ deletedConversations: number }> {
     this.aiQuotaService.assertNotVisitor(user);
     const deletedConversations = await this.aiRepository.deleteAllConversations(user.id);

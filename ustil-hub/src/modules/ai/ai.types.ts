@@ -99,8 +99,10 @@ export interface AiQuotaSnapshot {
   personalModel: string | null;
   generalConfigured: boolean;
   generalModel: string | null;
+  /** 站点通用模型今日已用次数（仅 modelMode = 'general'） */
   dailyCallUsed: number;
   dailyCallLimit: number;
+  /** 站点通用模型今日已用 Token（仅 modelMode = 'general'） */
   dailyTokenUsed: number;
   dailyTokenLimit: number;
   globalCircuitOpen: boolean;
@@ -108,6 +110,11 @@ export interface AiQuotaSnapshot {
   globalCallLimit: number;
   globalTokenUsed: number;
   globalTokenLimit: number;
+  /** 个人 BYOK 今日已用次数与防滥用上限（独立于站点通用额度，仅 modelMode = 'personal'） */
+  personalDailyCallUsed: number;
+  personalDailyCallLimit: number;
+  /** 个人 BYOK 今日已用 Token（仅 modelMode = 'personal'） */
+  personalDailyTokenUsed: number;
 }
 
 export interface AiChatResultView {
@@ -167,7 +174,9 @@ export interface AiUsageDailyPoint {
   calls: number;
   tokens: number;
   generalCalls: number;
+  generalTokens: number;
   personalCalls: number;
+  personalTokens: number;
 }
 
 export interface AiUsageView {
@@ -175,13 +184,17 @@ export interface AiUsageView {
   totalCalls: number;
   totalTokens: number;
   generalCalls: number;
+  generalTokens: number;
   personalCalls: number;
+  personalTokens: number;
   byDay: AiUsageDailyPoint[];
 }
 
 export interface AdminAiQuotasView {
   roles: Record<QuotaScopeKey, QuotaLimitRule>;
+  /** 仅统计站点通用模型（modelMode = 'general'），不含个人 BYOK */
   usedTodayByRole: Record<ConfigurableAiRole, { calls: number; tokens: number }>;
+  /** 仅统计站点通用模型（modelMode = 'general'），与全站熔断口径完全一致 */
   globalToday: { calls: number; tokens: number; circuitOpen: boolean };
   visitorDisabled: true;
 }
@@ -189,22 +202,32 @@ export interface AdminAiQuotasView {
 export interface AdminAiStatsView {
   generalConfigured: boolean;
   generalModel: string | null;
+  /** 仅由站点通用模型触发，个人 BYOK 绝不影响 */
   globalCircuitOpen: boolean;
+  /** 站点通用模型今日汇总（不含个人 BYOK） */
+  generalToday: { calls: number; tokens: number; circuitOpen: boolean };
+  /** 个人 BYOK 今日汇总（独立监控，不计入通用配额与熔断） */
+  personalToday: { calls: number; tokens: number };
   today: {
     calls: number;
     tokens: number;
     generalCalls: number;
+    generalTokens: number;
     personalCalls: number;
+    personalTokens: number;
     generalRatio: number;
     personalRatio: number;
   };
+  /** 仅统计站点通用模型（modelMode = 'general'） */
   byRole: Record<ConfigurableAiRole, { calls: number; tokens: number }>;
   last7Days: Array<{
     date: string;
     calls: number;
     tokens: number;
     generalCalls: number;
+    generalTokens: number;
     personalCalls: number;
+    personalTokens: number;
   }>;
   activePersonalConfigs: number;
   visitorDisabled: true;

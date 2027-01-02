@@ -558,6 +558,26 @@ export class ResourcesService {
     return this.resourcesRepository.listUsedAttachmentIds(attachmentIds);
   }
 
+  /** AI 助手引用资料库上下文读取（未发布资料仅投稿人与 WHEEL/ADMIN 可见） */
+  async findVisibleContextForAi(
+    id: string,
+    user: CurrentAuthUser,
+  ): Promise<{ title: string; content: string } | null> {
+    const row = await this.resourcesRepository.findByIdOrSlug(id);
+    if (!row) return null;
+    if (row.status !== 'PUBLISHED') {
+      const isAuthor = row.creatorId === user.id;
+      if (!isAuthor && !this.isStaff(user)) return null;
+    }
+    const parts: string[] = [];
+    if (row.description?.trim()) parts.push(row.description.trim());
+    if (row.url) parts.push(`外部链接：${row.url}`);
+    return {
+      title: row.title,
+      content: parts.join('\n\n') || row.title,
+    };
+  }
+
   getAllCategories(): readonly ResourceCategory[] {
     return RESOURCE_CATEGORIES;
   }

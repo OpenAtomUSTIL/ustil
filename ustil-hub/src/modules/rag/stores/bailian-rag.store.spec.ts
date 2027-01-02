@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { resolveBailianEndpoint } from '../../../config/configuration';
 import { BailianRagStore } from './bailian-rag.store';
@@ -260,7 +261,7 @@ describe('BailianRagStore', () => {
       category: 'cate_febc326714764fa7a57ec054b33a88dc_13912041',
       categoryType: 'UNSTRUCTURED',
       sizeBytes: String(Buffer.byteLength('正文内容', 'utf8')),
-      contentMd5: require('crypto').createHash('md5').update(Buffer.from('正文内容', 'utf8')).digest('base64'),
+      contentMd5: createHash('md5').update(Buffer.from('正文内容', 'utf8')).digest('base64'),
     });
     // addFile 携带官方字段 leaseId / category / categoryType / parser
     expect(calls[2].body).toEqual({

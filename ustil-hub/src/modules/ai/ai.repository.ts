@@ -5,6 +5,7 @@ import {
   aiConversations,
   aiMessages,
   aiQuotaConfigs,
+  aiUsageLogs,
   userAiConfigs,
   type AiCitationStored,
 } from '../../db/schema';
@@ -13,6 +14,7 @@ export type UserAiConfigRow = typeof userAiConfigs.$inferSelect;
 export type AiConversationRow = typeof aiConversations.$inferSelect;
 export type AiMessageRow = typeof aiMessages.$inferSelect;
 export type AiQuotaConfigRow = typeof aiQuotaConfigs.$inferSelect;
+export type AiUsageLogRow = typeof aiUsageLogs.$inferSelect;
 
 @Injectable()
 export class AiRepository {
@@ -185,35 +187,67 @@ export class AiRepository {
     return inserted[0];
   }
 
-  async listAssistantMessagesSince(since: Date, userId?: string): Promise<Array<{
-    createdAt: Date;
-    modelMode: string | null;
-    totalTokens: number;
+  // ===== 独立追加写用量账本（ai_usage_logs：删对话/清空历史绝不影响） =====
+
+  async insertUsageLog(data: {
     userId: string;
-  }>> {
-    if (userId) {
-      const rows = await db
-        .select({
-          createdAt: aiMessages.createdAt,
-          modelMode: aiMessages.modelMode,
-          totalTokens: aiMessages.totalTokens,
-          userId: aiConversations.userId,
-        })
-        .from(aiMessages)
-        .innerJoin(aiConversations, eq(aiConversations.id, aiMessages.conversationId))
-        .where(and(eq(aiConversations.userId, userId), eq(aiMessages.role, 'assistant'), gte(aiMessages.createdAt, since)));
-      return rows;
-    }
-    return db
-      .select({
-        createdAt: aiMessages.createdAt,
-        modelMode: aiMessages.modelMode,
-        totalTokens: aiMessages.totalTokens,
-        userId: aiConversations.userId,
+    userRole: string;
+    conversationId?: string | null;
+    modelMode: 'general' | 'personal';
+    model?: string | null;
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+  }): Promise<AiUsageLogRow> {
+    const inserted = await db
+      .insert(aiUsageLogs)
+      .values({
+        userId: data.userId,
+        userRole: data.userRole,
+        conversationId: data.conversationId ?? null,
+        modelMode: data.modelMode,
+        model: data.model ?? null,
+        promptTokens: Math.max(0, Math.floor(data.promptTokens ?? 0)),
+        completionTokens: Math.max(0, Math.floor(data.completionTokens ?? 0)),
+        totalTokens: Math.max(0, Math.floor(data.totalTokens ?? 0)),
       })
-      .from(aiMessages)
-      .innerJoin(aiConversations, eq(aiConversations.id, aiMessages.conversationId))
-      .where(and(eq(aiMessages.role, 'assistant'), gte(aiMessages.createdAt, since)));
+      .returning();
+    return inserted[0];
+  }
+
+  async listUsageLogsSince(
+    since: Date,
+    filter?: { userId?: string; modelMode?: 'general' | 'personal' },
+  ): Promise<AiUsageLogRow[]> {
+    const conditions = [gte(aiUsageLogs.createdAt, since)];
+    if (filter?.userId) conditions.push(eq(aiUsageLogs.userId, filter.userId));
+    if (filter?.modelMode) conditions.push(eq(aiUsageLogs.modelMode, filter.modelMode));
+    return db
+      .select()
+      .from(aiUsageLogs)
+      .where(and(...conditions))
+      .orderBy(asc(aiUsageLogs.createdAt));
+  }
+
+  /** 聚合指定时间点后的调用次数与 Token（支持按 userId / modelMode 严格过滤） */
+  async sumUsageSince(
+    since: Date,
+    filter?: { userId?: string; modelMode?: 'general' | 'personal' },
+  ): Promise<{ calls: number; tokens: number }> {
+    const conditions = [gte(aiUsageLogs.createdAt, since)];
+    if (filter?.userId) conditions.push(eq(aiUsageLogs.userId, filter.userId));
+    if (filter?.modelMode) conditions.push(eq(aiUsageLogs.modelMode, filter.modelMode));
+    const rows = await db
+      .select({
+        calls: sql<number>`count(*)::int`,
+        tokens: sql<number>`coalesce(sum(${aiUsageLogs.totalTokens}), 0)::int`,
+      })
+      .from(aiUsageLogs)
+      .where(and(...conditions));
+    return {
+      calls: rows[0]?.calls ?? 0,
+      tokens: rows[0]?.tokens ?? 0,
+    };
   }
 
   // ===== 后台配额配置 =====
@@ -251,7 +285,6 @@ export class AiRepository {
 
   async listUserRolesByIds(userIds: string[]): Promise<Map<string, string>> {
     if (userIds.length === 0) return new Map();
-    // 使用 Drizzle 参数占位查询（只取 role 非敏感列）
     const { users } = await import('../../db/schema');
     const rows = await db
       .select({ id: users.id, role: users.role })

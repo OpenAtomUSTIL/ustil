@@ -57,7 +57,7 @@ const effectiveMode = computed<AiModelMode>(() => {
 const modeBadgeText = computed(() => {
   if (!quota.value) return 'AI 助手'
   if (effectiveMode.value === 'personal') {
-    return `个人模型 · ${quota.value.personalModel ?? 'BYOK'}`
+    return `个人 BYOK · ${quota.value.personalModel ?? 'BYOK'}（今日 ${quota.value.personalDailyCallUsed}/${quota.value.personalDailyCallLimit} 次）`
   }
   if (!quota.value.generalConfigured) return '通用模型未配置'
   const left = Math.max(0, quota.value.dailyCallLimit - quota.value.dailyCallUsed)
@@ -129,7 +129,8 @@ async function deleteConversationItem(id: string): Promise<void> {
     if (activeConversationId.value === id) {
       startNewConversation()
     }
-    toast.show('已删除该会话')
+    quota.value = await aiApi.quota()
+    toast.show('已删除该会话（用量记录保留）')
   } catch (err) {
     toast.show(describeError(err))
   }
@@ -140,7 +141,8 @@ async function clearAllHistory(): Promise<void> {
     await aiApi.clearConversations()
     conversations.value = []
     startNewConversation()
-    toast.show('已清空全部对话历史')
+    quota.value = await aiApi.quota()
+    toast.show('已清空全部对话历史（用量记录保留）')
   } catch (err) {
     toast.show(describeError(err))
   }
@@ -180,7 +182,7 @@ async function sendMessage(preset?: string): Promise<void> {
         conversationId: activeConversationId.value ?? undefined,
         message: text,
         useRag: useRag.value,
-        modelMode: modelModeOverride.value || undefined,
+        modelMode: effectiveMode.value,
         sourceContext: currentContext.value
           ? { type: currentContext.value.type, id: currentContext.value.id }
           : undefined,
@@ -309,9 +311,9 @@ onBeforeUnmount(() => {
                   <span>知识库 RAG</span>
                 </label>
                 <select v-model="modelModeOverride" class="select-sm aid-mode-select" aria-label="切换模型模式" :disabled="sending">
-                  <option value="">默认模式</option>
-                  <option value="general">通用限额模型</option>
-                  <option value="personal" :disabled="!quota?.personalEnabled">个人模型（BYOK）</option>
+                  <option value="">默认（{{ quota?.preferredMode === 'personal' ? '个人 BYOK' : '通用模型' }}）</option>
+                  <option value="general">通用限额模型（剩 {{ quota ? Math.max(0, quota.dailyCallLimit - quota.dailyCallUsed) : '—' }} 次）</option>
+                  <option value="personal" :disabled="!quota?.personalEnabled">个人 BYOK（不扣通用额度）</option>
                 </select>
               </div>
             </div>
@@ -397,7 +399,7 @@ onBeforeUnmount(() => {
               :class="`aid-msg--${msg.role}`"
             >
               <div class="aid-msg-role">
-                {{ msg.role === 'user' ? '你' : (msg.model ? `AI · ${msg.model}` : 'USTIL AI 助手') }}
+                {{ msg.role === 'user' ? '你' : (msg.model ? `AI · ${msg.modelMode === 'personal' ? '个人 BYOK' : '通用'} · ${msg.model}` : 'USTIL AI 助手') }}
               </div>
               <div class="aid-msg-body">
                 <template v-if="msg.role === 'user'">

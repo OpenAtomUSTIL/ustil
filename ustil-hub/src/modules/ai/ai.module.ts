@@ -7,6 +7,7 @@ import { AssignmentsModule } from '../assignments/assignments.module';
 import { AuditModule } from '../audit/audit.module';
 import { IssuesModule } from '../issues/issues.module';
 import { RagModule } from '../rag/rag.module';
+import { ResourcesModule } from '../resources/resources.module';
 import { AiAdminService } from './ai-admin.service';
 import { AiChatService } from './ai-chat.service';
 import { AiConfigService } from './ai-config.service';
@@ -28,6 +29,7 @@ import { UsersService } from '../users/users.service';
     IssuesModule,
     AnnouncementsModule,
     AssignmentsModule,
+    ResourcesModule,
   ],
   controllers: [AiController, UserAiConfigController, AdminAiController],
   providers: [

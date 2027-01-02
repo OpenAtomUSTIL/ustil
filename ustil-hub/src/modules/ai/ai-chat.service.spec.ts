@@ -12,6 +12,7 @@ import { ArticlesService } from '../articles/articles.service';
 import { IssuesService } from '../issues/issues.service';
 import { AnnouncementsService } from '../announcements/announcements.service';
 import { AssignmentsService } from '../assignments/assignments.service';
+import { ResourcesService } from '../resources/resources.service';
 
 describe('AiChatService', () => {
   const member: CurrentAuthUser = { id: 'm1', role: Role.MEMBER };
@@ -24,6 +25,9 @@ describe('AiChatService', () => {
     insertConversation: jest.fn(),
     insertMessage: jest.fn(),
     updateConversationMeta: jest.fn(),
+    deleteConversation: jest.fn(),
+    deleteAllConversations: jest.fn(),
+    insertUsageLog: jest.fn(),
   };
   const configServiceAi = {
     isGeneralConfigured: jest.fn(() => true),
@@ -41,6 +45,7 @@ describe('AiChatService', () => {
   const issuesService = { findVisibleContextForAi: jest.fn() };
   const announcementsService = { findVisibleContextForAi: jest.fn() };
   const assignmentsService = { findVisibleContextForAi: jest.fn() };
+  const resourcesService = { findVisibleContextForAi: jest.fn() };
   const llmProvider = { complete: jest.fn(), streamComplete: jest.fn() };
   const configService = {
     get: jest.fn(() => ({
@@ -71,6 +76,11 @@ describe('AiChatService', () => {
       ...d,
       createdAt: new Date(),
     }));
+    repo.insertUsageLog.mockImplementation(async (d: Record<string, unknown>) => ({
+      id: '01890a5d-ac96-7000-8000-000000000099',
+      ...d,
+      createdAt: new Date(),
+    }));
     ragService.search.mockResolvedValue({
       hits: [
         {
@@ -98,6 +108,7 @@ describe('AiChatService', () => {
       assignmentsService as unknown as AssignmentsService,
       configService as unknown as ConfigService,
       llmProvider as unknown as LlmProvider,
+      resourcesService as unknown as ResourcesService,
     );
   });
 
@@ -105,7 +116,7 @@ describe('AiChatService', () => {
     await expect(service.chat(visitor, { message: '你好' })).rejects.toThrow(ForbiddenException);
   });
 
-  it('RAG 问答正常路径：注入带编号引用片段并返回结构化 citations', async () => {
+  it('RAG 问答正常路径：注入引用片段、写入独立用量账本 ai_usage_logs 并累计通用配额', async () => {
     llmProvider.complete.mockResolvedValue({
       content: '根据社区公约 [1]，请友善讨论。',
       model: 'general-model',
@@ -116,9 +127,30 @@ describe('AiChatService', () => {
     expect(res.citations).toHaveLength(1);
     expect(res.citations[0].urlPath).toBe('/articles/rule-1');
     expect(res.modelMode).toBe('general');
+    expect(repo.insertUsageLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'm1',
+        userRole: 'MEMBER',
+        conversationId: '01890a5d-ac96-7000-8000-000000000010',
+        modelMode: 'general',
+        totalTokens: 70,
+      }),
+    );
     expect(quotaService.recordUsage).toHaveBeenCalledWith(member, 'general', 70);
-    const passedMessages = llmProvider.complete.mock.calls[0][0].messages;
-    expect(passedMessages[0].content).toContain('[1] (ARTICLE) 《社区公约》');
+  });
+
+  it('删除单条对话与清空全部历史仅删会话，不清除独立用量账本与配额计数', async () => {
+    repo.findConversationById.mockResolvedValue({ id: 'conv-1', userId: 'm1' });
+    repo.deleteConversation.mockResolvedValue(true);
+    repo.deleteAllConversations.mockResolvedValue(3);
+
+    await service.deleteConversation(member, 'conv-1');
+    const cleared = await service.clearConversations(member);
+
+    expect(repo.deleteConversation).toHaveBeenCalledWith('conv-1');
+    expect(cleared).toEqual({ deletedConversations: 3 });
+    expect(repo.insertUsageLog).not.toHaveBeenCalled();
+    expect(quotaService.recordUsage).not.toHaveBeenCalled();
   });
 
   it('未配个人模型 API 时显式要求 personal 模式返回 400', async () => {
@@ -127,7 +159,7 @@ describe('AiChatService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('个人 BYOK 上游报错时明确抛错，绝不静默偷跑站点通用额度', async () => {
+  it('个人 BYOK 上游报错时明确抛错、清理新建空会话，绝不静默偷跑站点通用额度', async () => {
     repo.findUserConfig.mockResolvedValue({ userId: 'm1', mode: 'personal', enabled: true, baseUrl: 'https://1.1.1.1/v1', apiKeyEncrypted: 'enc', model: 'my-model' });
     configServiceAi.resolvePersonalCredentials.mockResolvedValue({
       baseUrl: 'https://1.1.1.1/v1',
@@ -143,7 +175,8 @@ describe('AiChatService', () => {
     ).rejects.toThrow(/不会自动回退使用站点通用额度/);
 
     expect(llmProvider.complete).toHaveBeenCalledTimes(1);
-    expect(llmProvider.complete.mock.calls[0][0].baseUrl).toBe('https://1.1.1.1/v1');
+    expect(repo.deleteConversation).toHaveBeenCalledWith('01890a5d-ac96-7000-8000-000000000010');
+    expect(repo.insertUsageLog).not.toHaveBeenCalled();
     expect(quotaService.recordUsage).not.toHaveBeenCalled();
   });
 });

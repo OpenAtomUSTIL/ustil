@@ -533,9 +533,11 @@ async function testAiConnection(): Promise<void> {
 
 async function clearAiHistory(): Promise<void> {
   try {
-    const res = await usersApi.clearAiUsage()
-    aiUsage.value = await usersApi.getAiUsage(30)
-    toast.show(`已清空 ${res.deletedConversations} 条历史对话`)
+    const res = await aiApi.clearConversations()
+    const [usage, quota] = await Promise.all([usersApi.getAiUsage(30), aiApi.quota()])
+    aiUsage.value = usage
+    aiQuota.value = quota
+    toast.show(`已清空 ${res.deletedConversations} 条历史对话（已产生的用量与配额记录保持不变）`)
   } catch (err) {
     toast.show(describeError(err))
   }
@@ -982,9 +984,9 @@ onMounted(load)
                 </div>
                 <p>支持日常站内知识库 RAG 问答，每日按角色分配调用次数与 Token 配额。</p>
                 <div class="ai-mode-meta mono">
-                  今日剩余：{{ Math.max(0, aiQuota.dailyCallLimit - aiQuota.dailyCallUsed) }}/{{ aiQuota.dailyCallLimit }} 次 ·
-                  {{ Math.max(0, aiQuota.dailyTokenLimit - aiQuota.dailyTokenUsed) }}/{{ aiQuota.dailyTokenLimit }} tokens
-                  <span v-if="aiQuota.globalCircuitOpen" class="badge badge-error">全站熔断</span>
+                  今日通用已用：{{ aiQuota.dailyCallUsed }}/{{ aiQuota.dailyCallLimit }} 次（剩余 {{ Math.max(0, aiQuota.dailyCallLimit - aiQuota.dailyCallUsed) }}） ·
+                  {{ aiQuota.dailyTokenUsed.toLocaleString() }}/{{ aiQuota.dailyTokenLimit.toLocaleString() }} tokens
+                  <span v-if="aiQuota.globalCircuitOpen" class="badge badge-error">全站通用熔断</span>
                 </div>
               </label>
 
@@ -1000,7 +1002,8 @@ onMounted(load)
                 </div>
                 <p>接入自有 OpenAI 兼容接口（百炼 / DeepSeek / OpenAI / Moonshot / 智谱等），不扣站点通用配额。</p>
                 <div class="ai-mode-meta">
-                  {{ aiConfig?.configured ? `已配置模型：${aiConfig.model}（${aiConfig.apiKeyMasked}）` : '尚未配置个人密钥' }}
+                  <div>{{ aiConfig?.configured ? `已配置模型：${aiConfig.model}（${aiConfig.apiKeyMasked}）` : '尚未配置个人密钥' }}</div>
+                  <div class="mono">今日个人已用：{{ aiQuota.personalDailyCallUsed }}/{{ aiQuota.personalDailyCallLimit }} 次 · {{ aiQuota.personalDailyTokenUsed.toLocaleString() }} tokens</div>
                 </div>
               </label>
             </div>
@@ -1068,11 +1071,15 @@ onMounted(load)
 
             <!-- 近 30 天个人用量与历史清理 -->
             <div v-if="aiUsage" class="setting-block">
-              <h3>近 30 天 AI 用量</h3>
+              <h3>近 30 天 AI 用量（通用与个人 BYOK 独立统计）</h3>
               <p class="hint mono">
-                累计 {{ aiUsage.totalCalls }} 次对话 · {{ aiUsage.totalTokens.toLocaleString() }} tokens
-                （通用模型 {{ aiUsage.generalCalls }} 次 · 个人 BYOK {{ aiUsage.personalCalls }} 次）
+                累计 {{ aiUsage.totalCalls }} 次 · {{ aiUsage.totalTokens.toLocaleString() }} tokens
               </p>
+              <p class="hint mono">
+                站点通用模型：{{ aiUsage.generalCalls }} 次（{{ aiUsage.generalTokens.toLocaleString() }} tokens） ·
+                个人 BYOK：{{ aiUsage.personalCalls }} 次（{{ aiUsage.personalTokens.toLocaleString() }} tokens）
+              </p>
+              <p class="hint">清空对话历史仅删除聊天消息正文，已产生的用量账本与当日配额不会被清除。</p>
               <div class="form-actions">
                 <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'ai-assistant' }">打开 AI 助手</RouterLink>
                 <button class="btn btn-ghost btn-sm" type="button" @click="clearAiHistory">清空我的 AI 对话历史</button>
